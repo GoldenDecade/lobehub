@@ -30,22 +30,22 @@ vi.mock('node:child_process', () => ({
   execFile: vi.fn(),
 }));
 
-vi.mock('../spawn/traeAcpSession', () => ({
+vi.mock('../adapters/trae/session', () => ({
   listTraeAcpModels: listTraeAcpModelsMock,
 }));
 
-vi.mock('../spawn/droidAcpSession', () => ({
+vi.mock('../adapters/droid/session', () => ({
   listDroidAcpModels: listDroidAcpModelsMock,
 }));
 
-vi.mock('../spawn/dshAcpSession', () => ({
+vi.mock('../adapters/deepseekHarness/session', () => ({
   DSH_COMMAND: 'dsh',
   detectDshCommand: detectDshCommandMock,
   listDshAcpModels: listDshAcpModelsMock,
 }));
 
+vi.mock('../adapters/codex/models', () => ({ listCodexModels: listCodexModelsMock }));
 vi.mock('./claudeCode', () => ({ listClaudeCodeModels: listClaudeCodeModelsMock }));
-vi.mock('./codex', () => ({ listCodexModels: listCodexModelsMock }));
 
 // Catalog parsing uses a mocked process; directory failures exercise the real spawn separately.
 vi.mock('../spawn/workingDirectory', () => ({
@@ -236,7 +236,7 @@ describe('heterogeneous agent model discovery', () => {
   it.each(['droid', 'trae'] as const)(
     'reports an unsupported %s ACP discovery method as a client capability error',
     async (type) => {
-      const { AcpRpcResponseError } = await import('../spawn/acpStdioClient');
+      const { AcpRpcResponseError } = await import('../core/acp/stdioClient');
       const discover = type === 'droid' ? listDroidAcpModelsMock : listTraeAcpModelsMock;
       discover.mockRejectedValue(
         new AcpRpcResponseError('session/new', {

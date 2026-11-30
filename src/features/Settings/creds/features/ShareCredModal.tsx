@@ -211,7 +211,7 @@ const ShareCredContent = memo<ShareCredContentProps>(({ credId }) => {
               </Flexbox>
               <Button
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() => handleRevoke(workspace.id, workspace.name)}
               >
                 {tSetting('creds.share.revoke')}
@@ -269,7 +269,7 @@ const ShareCredContent = memo<ShareCredContentProps>(({ credId }) => {
             <Button
               disabled={!effectiveTargetId}
               loading={sharing}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleShare}
             >
               {tSetting('creds.share.confirm')}
