@@ -14,7 +14,9 @@ import type {
 } from './channel';
 import type {
   ChannelConnectorRequestResult,
+  ChannelCredentialRequestResult,
   ChannelRequestConnectorParams,
+  ChannelRequestCredentialParams,
 } from './channelMessageCard';
 import type { ChannelReacted, ChannelReactParams } from './channelReaction';
 
@@ -36,14 +38,33 @@ interface WithRequestKey {
   requestKey: string;
 }
 
+/** Text an Agent posts as itself where it is not answering. */
+export interface ChannelCliPostParams {
+  /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
+  channelId?: string;
+  content: string;
+  /** A Thread of that Channel; omit for its main timeline. */
+  threadId?: string;
+}
+
+export interface ChannelCliPosted {
+  channelId: string;
+  channelTitle: string;
+  messageId: string;
+  /** The Thread it is in; null on the main timeline. */
+  threadId: string | null;
+  url?: string;
+}
+
 /**
- * The `channel.*` procedures the CLI's `channel`, `card` and `connector` commands call. A server
+ * The `channel.*` procedures the CLI's `channel`, `card`, `connector` and `cred` commands call. A server
  * without channels has none of them.
  */
 export interface ChannelCliApi {
   cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
   listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
   listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
+  postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;
   react: Mutation<ChannelReactParams & { remove?: boolean }, ChannelReacted>;
   readMessage: Query<ChannelReadMessageParams, ChannelHistoryMessageDetail>;
   readMessages: Query<ChannelReadMessagesParams, ChannelHistoryPage>;
@@ -51,6 +72,11 @@ export interface ChannelCliApi {
   requestConnector: Mutation<
     ChannelRequestConnectorParams & WithRequestKey,
     ChannelConnectorRequestResult
+  >;
+  /** Absent on a server that predates it. */
+  requestCredential?: Mutation<
+    ChannelRequestCredentialParams & WithRequestKey,
+    ChannelCredentialRequestResult
   >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
   /**
