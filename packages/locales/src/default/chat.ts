@@ -280,6 +280,11 @@ export default {
   'audioPlayer.pause': 'Pause audio',
   'audioPlayer.play': 'Play audio',
   'audioPlayer.seek': 'Seek audio',
+  'agentDeliveries.column.cost': 'Cost',
+  'agentDeliveries.column.delivery': 'Delivery',
+  'agentDeliveries.column.duration': 'Working time',
+  'agentDeliveries.column.result': 'Result',
+  'agentDeliveries.column.settledAt': 'Delivered at',
   'agentDeliveries.empty':
     'No deliveries yet. Each conversation, thread or task this Agent finishes shows up here once it is archived.',
   'agentDeliveries.loadError': 'Could not load the deliveries.',
@@ -336,6 +341,13 @@ export default {
   'agentDocument.portal.export': 'Export',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
+  'pendingUpload.cancel': 'Cancel',
+  'pendingUpload.discard': 'Discard',
+  'pendingUpload.retry': 'Retry',
+  'pendingUpload.status.sendFailed': 'Not sent. Retry, or discard this message.',
+  'pendingUpload.status.uploadFailed':
+    'An attachment failed to upload, so this message was not sent.',
+  'pendingUpload.status.uploading': 'Uploading attachments… {{progress}}%',
   'permission.configAccess.agentChatOnly':
     'You can only use this Agent, not configure it. You were returned to chat.',
   'permission.configAccess.agentManageRestricted':
@@ -1295,6 +1307,7 @@ export default {
   'mention.marketInstall.failed':
     '{{names}} isn’t available right now. The message was not sent; try again.',
   'mention.title': 'Mention Members',
+  'messageImage.loading': 'Loading image',
   'messageAction.codexEdit.alreadySubmitting': 'This edit is already being submitted',
   'messageAction.codexEdit.branchFailed':
     'Could not create the new topic. Your edit is kept; try sending again.',
@@ -1890,11 +1903,22 @@ export default {
   'operation.sendMessage': 'Sending message',
   'owner': 'Group owner',
   'pageCopilot.title': 'Page Agent',
+  'messageReply.label': 'Reply to {{sender}}:',
+  'messageReply.remove': 'Remove reply',
   'pageSelection.lines': 'Lines {{start}}-{{end}}',
   'pageSelection.reference': 'Selected Text',
   'textSelection.copied': 'Copied',
   'textSelection.copy': 'Copy',
-  'textSelection.quote': 'Quote',
+  'textSelection.explain': 'Explain',
+  'textSelection.more': 'More actions',
+  'textSelection.presetBusy': 'Available once the current reply finishes',
+  'textSelection.presetPrompt.explain': 'Explain the quoted text.',
+  'textSelection.presetPrompt.search':
+    'Search the web for the quoted text and summarize what you find.',
+  'textSelection.presetPrompt.translate': 'Translate the quoted text into {{language}}.',
+  'textSelection.reply': 'Reply',
+  'textSelection.search': 'Search',
+  'textSelection.translate': 'Translate',
   'pin': 'Pin',
   'pinOff': 'Unpin',
   'recommendAgent': 'Add to recommended agents',

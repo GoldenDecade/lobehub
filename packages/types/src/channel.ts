@@ -5,6 +5,7 @@ import {
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
+import type { ChannelMessageCredential } from './channelCredential';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
@@ -465,6 +466,8 @@ export type ChannelJobBlockCode =
   | 'device_required'
   | 'directory_locked'
   | 'member_busy'
+  | 'topic_awaiting_human'
+  | 'topic_busy'
   | 'unavailable'
   | 'workspace_changed';
 
@@ -488,6 +491,7 @@ export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
   content: string;
+  credentials?: ChannelMessageCredential[];
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
   id: string;
