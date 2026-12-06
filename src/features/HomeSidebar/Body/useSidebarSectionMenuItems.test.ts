@@ -1,8 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CHANNELS_HIDDEN_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
-
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
 
 const mocks = vi.hoisted(() => ({
@@ -68,9 +66,8 @@ describe('useSidebarSectionMenuItems', () => {
     mocks.recents = [{ id: 'r1' }];
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
-    // Channels shown: the user turned them on after they became hidden by default.
     mocks.status = {
-      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT],
+      hiddenSidebarSections: [],
       sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
     };
   });
@@ -102,13 +99,13 @@ describe('useSidebarSectionMenuItems', () => {
   });
 
   it('hides the section', () => {
-    mocks.status.hiddenSidebarSections = ['recents', CHANNELS_HIDDEN_BY_DEFAULT];
+    mocks.status.hiddenSidebarSections = ['recents'];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
     act(() => hide.onClick!());
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({
-      hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT, 'favorites'],
+      hiddenSidebarSections: ['recents', 'favorites'],
     });
   });
 

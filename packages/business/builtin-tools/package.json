@@ -7,6 +7,9 @@
     "./client": "./src/client.ts"
   },
   "main": "./src/index.ts",
+  "dependencies": {
+    "@lobechat/builtin-tool-channel": "workspace:*"
+  },
   "devDependencies": {
     "@lobechat/types": "workspace:*"
   }

@@ -43,7 +43,7 @@ services:
       - 'AGENT_GATEWAY_SERVICE_TOKEN=${GATEWAY_SERVICE_TOKEN:-}'
       - 'DEVICE_GATEWAY_SERVICE_TOKEN=${GATEWAY_SERVICE_TOKEN:-}'
       # Relay fetchOnClient / local device providers (Magpie, Ollama) back to the active desktop/browser tab
-      - 'FEATURE_FLAGS=${FEATURE_FLAGS:-+agent_llm_relay}'
+      - 'FEATURE_FLAGS=${FEATURE_FLAGS:-+agent_llm_relay,+channel}'
     env_file:
       - .env
     volumes:

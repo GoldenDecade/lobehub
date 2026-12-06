@@ -1,5 +1,7 @@
 import type { ChannelListItem } from '@lobechat/types';
 
+import { channelActions, channelSelectors, useChannelStore } from '@/store/channel';
+
 export interface ChannelListState {
   /** `undefined` until the first read settles. */
   channels: ChannelListItem[] | undefined;
@@ -7,8 +9,14 @@ export interface ChannelListState {
   refresh: () => Promise<unknown>;
 }
 
-const EMPTY: ChannelListItem[] = [];
-const STATE: ChannelListState = { channels: EMPTY, error: undefined, refresh: async () => {} };
+/** The caller's channel list, read while `enabled`. */
+export const useChannelList = (enabled: boolean): ChannelListState => {
+  const sync = channelActions.useFetchList(enabled);
+  const channels = useChannelStore(channelSelectors.list);
 
-/** The caller's channel list, read while `enabled`. The default has none. */
-export const useChannelList = (_enabled: boolean): ChannelListState => STATE;
+  return {
+    channels,
+    error: sync.error,
+    refresh: channelActions.refreshList,
+  };
+};

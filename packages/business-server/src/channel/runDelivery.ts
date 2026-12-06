@@ -1,83 +1,28 @@
-import type { LobeChatDatabase } from '@lobechat/database';
-import type {
-  ChannelMessageMetadata,
-  InboundWebhookChannelDelivery,
-  InboundWebhookChannelRoute,
-  RunChannelPostResult,
-  WebhookChannelReportResult,
-} from '@lobechat/types';
+import type { ChannelMessageSurface, InboundWebhookChannelRoute } from '@lobechat/types';
 
-import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
-import { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
+import { MessageModel } from '@/database/models/message';
+import { ChannelError, ChannelRepository } from '@/database/repositories/channel';
+import type { LobeChatDatabase } from '@/database/type';
+import { notifyChannel } from '@/server/services/channel/notify';
+import { runSurfaces, unpostedRunSurfaces } from '@/server/services/channel/runSurfaces';
 
-export { ChannelDeliveryError } from '@/server/services/inboundWebhook/reportRun';
+export {
+  assertChannelDelivery,
+  CHANNEL_DELIVERY_INSTRUCTION,
+  ChannelDeliveryError,
+  channelOriginOfRun,
+  createWebhookChannelReportHook,
+  postRunAnswerToChannel,
+  reportWebhookRunToChannel,
+} from '@/server/services/inboundWebhook/channelDelivery';
 
 export interface ChannelDeliveryScope {
   userId: string;
   workspaceId?: string;
 }
 
-/**
- * Told to a run whose final answer is posted to a conversation from outside it. Empty when no such
- * delivery exists.
- */
-export const CHANNEL_DELIVERY_INSTRUCTION: string = '';
-
-/**
- * Checks a delivery target as its configurer and returns it normalized. Throws
- * `ChannelDeliveryError` for a target that cannot be used; the default has no usable target.
- */
-export const assertChannelDelivery = async (
-  _db: LobeChatDatabase,
-  _scope: ChannelDeliveryScope,
-  _agentId: string,
-  _delivery: InboundWebhookChannelDelivery,
-): Promise<InboundWebhookChannelDelivery> => {
-  throw new ChannelDeliveryError('Channels are not available on this server');
-};
-
-/** Where a run is answering, when it runs for a conversation. The default knows none. */
-export const channelOriginOfRun = async (
-  _db: LobeChatDatabase,
-  _operationId: string,
-): Promise<{ channelId: string; threadId: string | null } | undefined> => undefined;
-
-/**
- * Posts what a finished run concluded to the conversation it delivers to. The default has nowhere
- * to post.
- */
-export const postRunAnswerToChannel = async (
-  _db: LobeChatDatabase,
-  _params: {
-    agentId?: string;
-    delivery: InboundWebhookChannelDelivery;
-    metadata: ChannelMessageMetadata;
-    operationId: string;
-    requestKey: string;
-    scope: ChannelDeliveryScope;
-    trigger?: string;
-  },
-): Promise<{ error?: Error; result: RunChannelPostResult; topicId?: string }> => ({
-  result: 'unavailable',
-});
-
-/**
- * Posts what a webhook-woken run concluded to the conversation the webhook delivers to. The
- * default has nowhere to post.
- */
-export const reportWebhookRunToChannel = async (
-  _db: LobeChatDatabase,
-  _params: { operationId: string; webhookId: string },
-): Promise<WebhookChannelReportResult> => 'unavailable';
-
-/** The completion hook a webhook-woken run with a delivery carries; none when nothing is posted. */
-export const createWebhookChannelReportHook = (
-  _db: LobeChatDatabase,
-  _webhookId: string,
-): AgentHook | undefined => undefined;
-
-/** Whether this server deployment has a Channel delivery implementation (false in OSS stub). */
-export const isChannelDeliveryAvailable = (): boolean => false;
+/** Whether this server deployment has a Channel delivery implementation. */
+export const isChannelDeliveryAvailable = (): boolean => true;
 
 export interface WebhookRouteDeliveryParams {
   agentId: string;
@@ -98,11 +43,64 @@ export interface WebhookRouteDeliveryResult {
   result: 'posted' | 'silent' | 'unavailable';
 }
 
+const routeDeliverySurfaces = async (
+  db: LobeChatDatabase,
+  params: WebhookRouteDeliveryParams,
+): Promise<ChannelMessageSurface[]> => {
+  if (!params.topicId) return [];
+  const messages = new MessageModel(db, params.scope.userId, params.scope.workspaceId);
+  const named = params.surfaceIds?.map((id) => id.trim()).filter(Boolean);
+  if (named?.length) {
+    const latest = new Map(
+      (await runSurfaces(messages, params.operationId, params.topicId)).map((surface) => [
+        surface.surfaceId,
+        surface,
+      ]),
+    );
+    return [...new Set(named)].flatMap((id) => {
+      const surface = latest.get(id);
+      return surface ? [surface] : [];
+    });
+  }
+  if (params.includeCards === false) return [];
+  return unpostedRunSurfaces(messages, params.operationId, params.topicId);
+};
+
 /**
  * Posts one routed message (and optional A2UI cards) to a Layer 2 webhook route's Channel or
- * Thread as the webhook's Agent. The OSS default has nowhere to post.
+ * Thread as the webhook's Agent.
  */
 export const deliverWebhookRouteToChannel = async (
-  _db: LobeChatDatabase,
-  _params: WebhookRouteDeliveryParams,
-): Promise<WebhookRouteDeliveryResult> => ({ result: 'unavailable' });
+  db: LobeChatDatabase,
+  params: WebhookRouteDeliveryParams,
+): Promise<WebhookRouteDeliveryResult> => {
+  const surfaces = await routeDeliverySurfaces(db, params);
+  const content = params.content.trim();
+  if (!content && !surfaces.length) return { result: 'silent' };
+
+  try {
+    const message = await new ChannelRepository(
+      db,
+      params.scope.userId,
+      params.scope.workspaceId,
+    ).postAgentMessage(params.route.channelId, {
+      agentId: params.agentId,
+      content,
+      metadata: {
+        operationId: params.operationId,
+        routeId: params.route.id,
+        source: 'inbound-webhook',
+        ...(params.topicId && { topicId: params.topicId }),
+        webhookId: params.webhookId,
+      },
+      requestKey: params.requestKey,
+      ...(surfaces.length > 0 && { surfaces }),
+      threadId: params.route.threadId ?? null,
+    });
+    await notifyChannel(db, params.route.channelId);
+    return { messageId: message.id, result: 'posted' };
+  } catch (error) {
+    if (error instanceof ChannelError) return { error, result: 'unavailable' };
+    throw error;
+  }
+};

@@ -434,10 +434,11 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableAgentKnowledgeSpace).toBe(false);
   });
 
-  it('should keep Channels off by default and enable them per user or globally', () => {
-    expect(DEFAULT_FEATURE_FLAGS.channel).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableChannels).toBe(false);
+  it('should keep Channels on by default and allow disabling them per user or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.channel).toBe(true);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableChannels).toBe(true);
 
+    expect(mapFeatureFlagsEnvToState({ channel: false }).enableChannels).toBe(false);
     expect(mapFeatureFlagsEnvToState({ channel: true }).enableChannels).toBe(true);
 
     const config = { channel: ['user-123'] };

@@ -201,26 +201,13 @@ const taskKanbanHiddenPanelCollapsed = (s: GlobalState): boolean =>
 
 export const CHANNELS_SECTION_KEY = 'channels';
 
-/**
- * Stored alongside the hidden sections once Channels have been hidden by default. Without it a
- * list saved before that default could not tell "the user showed Channels" from "the list predates
- * the default", so a list lacking it gets Channels hidden once; showing Channels later only drops
- * `channels` and keeps this marker. It names no section, so nothing renders for it.
- */
 export const CHANNELS_HIDDEN_BY_DEFAULT = 'channels:hidden-by-default';
 
-/** Channels start hidden; the user turns them on from the sidebar customizer. */
-export const DEFAULT_HIDDEN_SECTIONS: string[] = [CHANNELS_SECTION_KEY, CHANNELS_HIDDEN_BY_DEFAULT];
+/** Channels are visible by default; the user can hide them from the sidebar customizer. */
+export const DEFAULT_HIDDEN_SECTIONS: string[] = [];
 
-/** Hide Channels in a stored list that predates their hidden-by-default rule. */
-export const applyChannelsHiddenByDefault = (hidden: string[]): string[] =>
-  hidden.includes(CHANNELS_HIDDEN_BY_DEFAULT)
-    ? hidden
-    : [
-        ...hidden.filter((key) => key !== CHANNELS_SECTION_KEY),
-        CHANNELS_SECTION_KEY,
-        CHANNELS_HIDDEN_BY_DEFAULT,
-      ];
+/** Pass-through: Channels are visible by default. */
+export const applyChannelsHiddenByDefault = (hidden: string[]): string[] => hidden;
 
 /** Sections hidden by default in workspace mode until the user customizes
  * sidebar visibility. `recents` lives in personal mode where the catch-all
@@ -232,9 +219,7 @@ export const WORKSPACE_DEFAULT_HIDDEN_SECTIONS: string[] = ['recents'];
  * "Reset to default" path uses this so resetting in a workspace restores
  * the workspace defaults, not the empty personal-mode defaults. */
 export const getDefaultHiddenSections = (isWorkspaceMode: boolean): string[] =>
-  isWorkspaceMode
-    ? [...DEFAULT_HIDDEN_SECTIONS, ...WORKSPACE_DEFAULT_HIDDEN_SECTIONS]
-    : [...DEFAULT_HIDDEN_SECTIONS];
+  isWorkspaceMode ? [...WORKSPACE_DEFAULT_HIDDEN_SECTIONS] : [...DEFAULT_HIDDEN_SECTIONS];
 
 /** Tasks and Goals share one sidebar entry, so one control hides both. */
 export const setSidebarSectionHidden = (hidden: string[], key: string, hide: boolean): string[] => {

@@ -281,8 +281,8 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   webhook: false,
   agent_knowledge_space: false,
 
-  // Off until an admin publishes a user allowlist or flips it to true.
-  channel: false,
+  // Enabled by default on self-hosted/wq builds; set false or user allowlist to restrict.
+  channel: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   managed_cloud_device: false,
