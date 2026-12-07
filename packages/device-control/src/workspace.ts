@@ -9,6 +9,7 @@ import matter from 'gray-matter';
 
 import { listAntigravitySkills } from './antigravitySkills';
 import { listClaudeCodeSkills } from './claudeCodeSkills';
+import { listCodexSkills } from './codexSkills';
 import type {
   BrowseDirectoryParams,
   BrowseDirectoryResult,
@@ -226,6 +227,7 @@ const listCliSkills = async (
 ): Promise<ProjectSkillItem[]> => {
   if (agentType === 'antigravity') return listAntigravitySkills();
   if (agentType === 'claude-code') return listClaudeCodeSkills({ cwd: scope });
+  if (agentType === 'codex') return listCodexSkills();
   return [];
 };
 

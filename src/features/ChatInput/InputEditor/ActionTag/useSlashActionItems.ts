@@ -13,6 +13,8 @@ import {
   isCliSlashSkillSource,
   resolveCliSkillAgentType,
 } from '@/features/SkillsList/cliSkillSource';
+import { mergeCliSlashCommands } from '@/features/SkillsList/mergeCliSlashCommands';
+import { useAcpCommands } from '@/features/SkillsList/useAcpCommands';
 import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
@@ -108,6 +110,15 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         remoteDeviceId,
         cliAgentType,
       )(s)?.skills,
+  );
+  const rawAcpCommands = useAcpCommands(
+    agencyConfig?.heterogeneousProvider?.type,
+    projectSkillsDirectory,
+    remoteDeviceId,
+  );
+  const acpSlashCommands = useMemo(
+    () => mergeCliSlashCommands(projectSkills, rawAcpCommands),
+    [projectSkills, rawAcpCommands],
   );
 
   // Agent-document skill bundles (the "Agent skills" group in the working
@@ -295,6 +306,29 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         }
       }
 
+      // Dynamic prompt-executable commands advertised by ACP harnesses (e.g.
+      // agy's `/boost` or `/plan`), merged after deduplication against skills.
+      for (const cmd of acpSlashCommands) {
+        allItems.push({
+          icon: SkillsIcon,
+          key: `acp-cmd-${cmd.name}`,
+          label: cmd.name,
+          metadata: {
+            category: 'cliSkill',
+            description: cmd.description,
+            type: cmd.name,
+          },
+          onSelect: (editor: IEditor) => {
+            const payload: InsertActionTagPayload = {
+              category: 'cliSkill',
+              label: cmd.name,
+              type: cmd.name,
+            };
+            editor.dispatchCommand(INSERT_ACTION_TAG_COMMAND, payload);
+          },
+        } as SlashItem);
+      }
+
       // Fuzzy filtering
       if (search?.matchingString && search.matchingString.length > 0) {
         const fuse = new Fuse(allItems, {
@@ -306,6 +340,14 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
 
       return allItems;
     },
-    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentDocumentSkills],
+    [
+      t,
+      editorInstance,
+      activeTopicId,
+      projectSkills,
+      acpSlashCommands,
+      installedSkills,
+      agentDocumentSkills,
+    ],
   );
 };

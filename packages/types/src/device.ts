@@ -31,7 +31,10 @@ export type ProjectSkillSource =
   | 'antigravity-global'
   | 'antigravity-plugin'
   | 'claude-code-builtin'
-  | 'claude-code-plugin';
+  | 'claude-code-command'
+  | 'claude-code-plugin'
+  | 'codex-builtin'
+  | 'codex-plugin';
 
 /** A composer selection by filesystem skill name, before the execution scope is known. */
 export const FILESYSTEM_SKILL_SELECTION_PREFIX = 'projectSkill:';

@@ -84,6 +84,7 @@ export type {
   KimiCodeQuotaSnapshot,
   KimiCodeQuotaUnavailableReason,
 } from '@lobechat/heterogeneous-agents/quota';
+export type { AcpAvailableCommand } from '@lobechat/heterogeneous-agents/spawn';
 
 export interface CodexRateLimitResetResult {
   outcome: CodexRateLimitResetOutcome;

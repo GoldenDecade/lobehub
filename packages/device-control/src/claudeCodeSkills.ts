@@ -7,6 +7,7 @@ import { detectHeterogeneousCliCommand } from '@lobechat/heterogeneous-agents/re
 import { isRecord, pickTrimmedString, toRecord } from '@lobechat/utils/object';
 import matter from 'gray-matter';
 
+import { listClaudeCodeCommands } from './claudeCodeCommands';
 import { resolveClaudeCodeProjectRoot } from './claudeCodeMemory';
 import type { ProjectSkillItem, ProjectSkillScope } from './types';
 
@@ -628,7 +629,8 @@ export const listClaudeCodeSkills = async (
   const env = options.env ?? process.env;
   const workingDirectory = path.resolve(options.cwd ?? home);
 
-  const [pluginSkills, builtinSkills] = await Promise.all([
+  const configDir = pickTrimmedString(env.CLAUDE_CONFIG_DIR) || path.join(home, '.claude');
+  const [pluginSkills, builtinSkills, commandSkills] = await Promise.all([
     listClaudeCodePluginSkills({
       env,
       home,
@@ -636,11 +638,12 @@ export const listClaudeCodeSkills = async (
       workingDirectory,
     }),
     options.includeBuiltins === false ? Promise.resolve([]) : loadClaudeCodeBuiltinSkills(env),
+    listClaudeCodeCommands({ configDir, cwd: workingDirectory, home }),
   ]);
 
   const seen = new Set<string>();
   const skills: ProjectSkillItem[] = [];
-  for (const skill of [...pluginSkills, ...builtinSkills]) {
+  for (const skill of [...pluginSkills, ...commandSkills, ...builtinSkills]) {
     if (seen.has(skill.name)) continue;
     seen.add(skill.name);
     skills.push(skill);

@@ -1,4 +1,5 @@
 import type {
+  AcpAvailableCommand,
   ClaudeCodeAccountResolution,
   ClaudeCodeLocalAccount,
   ClaudeCodeQuotaSnapshot,
@@ -121,6 +122,13 @@ class HeterogeneousAgentService {
 
   async getSessionInfo(sessionId: string) {
     return this.ipc.heterogeneousAgent.getSessionInfo({ sessionId });
+  }
+
+  async getAvailableCommands(params: {
+    agentType: string;
+    cwd?: string;
+  }): Promise<AcpAvailableCommand[]> {
+    return this.ipc.heterogeneousAgent.getAvailableCommands(params);
   }
 
   /**

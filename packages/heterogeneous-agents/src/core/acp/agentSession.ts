@@ -4,6 +4,8 @@ import { isRecord } from '@lobechat/utils/object';
 import type { AgentStreamPipelineOptions } from '../../spawn/agentStreamPipeline';
 import { AgentStreamPipeline } from '../../spawn/agentStreamPipeline';
 import type { HeterogeneousAgentRuntimeStatus } from '../../spawn/runtimeStatus';
+import type { AcpAvailableCommand } from './availableCommands';
+import { parseAcpAvailableCommandsUpdate } from './availableCommands';
 import type { AcpRpcMessage } from './stdioClient';
 import { AcpStdioClient } from './stdioClient';
 
@@ -53,6 +55,7 @@ export interface AcpAgentSessionOptions {
   /** Create a dedicated Unix process group. Disable beneath a detached wrapper. */
   detached?: boolean;
   env: NodeJS.ProcessEnv;
+  onAvailableCommands?: (commands: AcpAvailableCommand[]) => void;
   onEvents: (events: AgentStreamEvent[]) => Promise<void> | void;
   onRawMessage: (line: string) => Promise<void> | void;
   onRuntimeStatus: (status: HeterogeneousAgentRuntimeStatus) => void;
@@ -120,7 +123,10 @@ export abstract class AcpAgentSession<
       cwd: options.cwd,
       detached: options.detached,
       env: options.env,
-      onMessage: (message) => this.handleAgentMessage(message),
+      onMessage: (message) => {
+        if (this.captureAvailableCommands(message)) return;
+        return this.handleAgentMessage(message);
+      },
       onRawMessage: options.onRawMessage,
       onServerRequest: (message) => this.handleServerRequest(message),
       onStderr: options.onStderr,
@@ -229,6 +235,18 @@ export abstract class AcpAgentSession<
   /** `session/cancel` params; agents append extension `_meta` by overriding. */
   protected buildCancelParams(sessionId: string): unknown {
     return { sessionId };
+  }
+
+  /**
+   * Capture `available_commands_update` before `handleAgentMessage` (and before
+   * `acceptUpdates` flips true) so commands advertised during session setup are
+   * never dropped.
+   */
+  protected captureAvailableCommands(message: AcpRpcMessage): boolean {
+    const commands = parseAcpAvailableCommandsUpdate(message);
+    if (!commands) return false;
+    this.options.onAvailableCommands?.(commands);
+    return true;
   }
 
   /** Serialize a payload as one JSONL line into the adapter pipeline and emit the result. */

@@ -91,7 +91,7 @@ describe('useSlashActionItems · project skills', () => {
     expect(state.useFetchProjectSkills).toHaveBeenLastCalledWith(
       '/repo/pane',
       'pane-device',
-      undefined,
+      'codex',
     );
   });
 

@@ -15,6 +15,8 @@ import {
   readClaudeCodeIdentity,
 } from '@lobechat/heterogeneous-agents/quota-sampler';
 
+import { mergeClaudeProfileMcpServers } from './claudeProfileInheritance';
+
 const DIRECTORY_MODE = 0o700;
 
 /**
@@ -196,6 +198,9 @@ export class ClaudeCodeAccountProfiles {
     // transcript is rebuilt into the profile on resume), so a link problem
     // must not fail the lookup and with it the run.
     await this.#linkSharedEntries(match.configDir).catch(() => {});
+    await mergeClaudeProfileMcpServers(match.configDir, {
+      defaultConfigDir: this.#defaultConfigDir,
+    }).catch(() => {});
     return { configDir: match.configDir, kind: 'profile' };
   };
 

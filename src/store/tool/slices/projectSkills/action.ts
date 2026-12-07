@@ -50,11 +50,10 @@ export class ProjectSkillsActionImpl {
     agentType?: string,
   ): ReplicaSyncResult =>
     this.#skills.useSync(workingDirectory ? { agentType, deviceId, workingDirectory } : null, {
-      // Remote skills live on a device this client can't watch for filesystem
-      // changes, so refetch on focus to pick up edits made on the device. The
-      // local IPC path stays off-focus — the desktop already sees its own
-      // filesystem.
-      revalidateOnFocus: !!deviceId,
+      // Revalidate on focus so newly installed CLI skills or updated plugins
+      // surface without restarting the desktop app; dedupingInterval bounds disk scans.
+      dedupingInterval: 10_000,
+      revalidateOnFocus: true,
     });
 }
 

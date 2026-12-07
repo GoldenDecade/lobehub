@@ -1,13 +1,16 @@
 import type { HeterogeneousProviderConfig } from '@lobechat/types';
 
-export type CliSkillAgentType = 'antigravity' | 'claude-code';
+export type CliSkillAgentType = 'antigravity' | 'claude-code' | 'codex';
 
 const CLI_SLASH_SKILL_SOURCES = new Set([
   'antigravity-builtin',
   'antigravity-global',
   'antigravity-plugin',
   'claude-code-builtin',
+  'claude-code-command',
   'claude-code-plugin',
+  'codex-builtin',
+  'codex-plugin',
 ]);
 
 /**
@@ -27,5 +30,6 @@ export const resolveCliSkillAgentType = (
   if (!heterogeneousProvider) return undefined;
   if (heterogeneousProvider.type === 'antigravity') return 'antigravity';
   if (heterogeneousProvider.type === 'claude-code') return 'claude-code';
+  if (heterogeneousProvider.type === 'codex') return 'codex';
   return undefined;
 };

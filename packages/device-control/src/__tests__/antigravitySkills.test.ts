@@ -31,6 +31,8 @@ afterEach(async () => {
 
 const roots = () => ({
   builtin: path.join(home, '.gemini', 'antigravity-cli', 'builtin', 'skills'),
+  cliGlobal: path.join(home, '.gemini', 'antigravity-cli', 'skills'),
+  contribBuiltin: path.join(home, '.gemini', 'antigravity-cli', 'builtin', 'contrib', 'skills'),
   global: path.join(home, '.gemini', 'config', 'skills'),
   plugins: path.join(home, '.gemini', 'config', 'plugins'),
 });
@@ -94,6 +96,26 @@ describe('listAntigravitySkills', () => {
     const skills = await listAntigravitySkills(home);
 
     expect(skills.map((item) => item.name)).toEqual(['extra-skill']);
+  });
+
+  it('also discovers ~/.gemini/antigravity-cli/skills and builtin/contrib/skills with config global shadowing cliGlobal', async () => {
+    const { cliGlobal, contribBuiltin, global } = roots();
+    await write(path.join(global, 'ego-browser', 'SKILL.md'), skill('ego-browser'));
+    await write(path.join(cliGlobal, 'ego-browser', 'SKILL.md'), skill('ego-browser'));
+    await write(path.join(cliGlobal, 'cli-only', 'SKILL.md'), skill('cli-only'));
+    await write(
+      path.join(contribBuiltin, 'document_deliverables', 'SKILL.md'),
+      skill('document_deliverables'),
+    );
+    execFile.mockImplementation((_cmd, _args, _opts, cb) => cb(new Error('no agy')));
+
+    const skills = await listAntigravitySkills(home);
+
+    expect(skills.map((item) => `${item.name}:${item.source}:${item.skillDir}`)).toEqual([
+      `ego-browser:antigravity-global:${path.join(global, 'ego-browser')}`,
+      `cli-only:antigravity-global:${path.join(cliGlobal, 'cli-only')}`,
+      `document_deliverables:antigravity-builtin:${path.join(contribBuiltin, 'document_deliverables')}`,
+    ]);
   });
 
   it('returns nothing when agy is not installed and no skill dirs exist', async () => {

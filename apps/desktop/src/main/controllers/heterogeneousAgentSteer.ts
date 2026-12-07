@@ -92,9 +92,9 @@ export const steerAgentSession = async (
   }
 
   if (session.appServerSession) {
-    const plan = await buildAgentInput('codex', promptInput, { cacheDir });
+    const plan = await buildAgentInput('codex', promptInput, { cacheDir, cwd: session.cwd });
     const outcome = await session.appServerSession.steer(
-      buildCodexAppServerInput(plan),
+      buildCodexAppServerInput(plan, { cwd: session.cwd }),
       params.messageId,
     );
     return outcome === 'accepted' ? accepted : rejected;

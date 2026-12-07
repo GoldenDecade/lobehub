@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { isCliSlashSkillSource, resolveCliSkillAgentType } from './cliSkillSource';
 
 describe('isCliSlashSkillSource', () => {
-  it('matches Antigravity and Claude Code CLI skill sources', () => {
+  it('matches Antigravity, Claude Code, and Codex CLI skill sources', () => {
     expect(isCliSlashSkillSource('antigravity-builtin')).toBe(true);
     expect(isCliSlashSkillSource('antigravity-global')).toBe(true);
     expect(isCliSlashSkillSource('antigravity-plugin')).toBe(true);
     expect(isCliSlashSkillSource('claude-code-builtin')).toBe(true);
+    expect(isCliSlashSkillSource('claude-code-command')).toBe(true);
     expect(isCliSlashSkillSource('claude-code-plugin')).toBe(true);
+    expect(isCliSlashSkillSource('codex-builtin')).toBe(true);
+    expect(isCliSlashSkillSource('codex-plugin')).toBe(true);
   });
 
   it('rejects shared filesystem and undefined sources', () => {
@@ -32,8 +35,9 @@ describe('resolveCliSkillAgentType', () => {
     expect(resolveCliSkillAgentType({ authMode: 'api', type: 'claude-code' })).toBe('claude-code');
   });
 
-  it('returns undefined for other providers', () => {
-    expect(resolveCliSkillAgentType({ type: 'codex' })).toBeUndefined();
+  it('returns codex for codex providers and undefined for other providers', () => {
+    expect(resolveCliSkillAgentType({ type: 'codex' })).toBe('codex');
+    expect(resolveCliSkillAgentType({ type: 'opencode' })).toBeUndefined();
     expect(resolveCliSkillAgentType(undefined)).toBeUndefined();
   });
 });

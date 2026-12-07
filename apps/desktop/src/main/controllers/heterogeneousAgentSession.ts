@@ -50,6 +50,7 @@ import type {
 import { app as electronApp } from 'electron';
 import { isPlainObject } from 'es-toolkit';
 
+import { setCachedAcpCommands } from '@/modules/heterogeneousAgent/acpCommandsCache';
 import type { HostedProviderBinding } from '@/modules/heterogeneousAgent/providerBindingHost';
 import type { HeterogeneousAgentImageAttachment } from '@/modules/heterogeneousAgent/types';
 import { createLogger } from '@/utils/logger';
@@ -646,6 +647,14 @@ export const sendPromptWithAcpSession = async (
     commandPath,
     cwd,
     env: spawnEnv,
+    onAvailableCommands: (commands) => {
+      setCachedAcpCommands(session.agentType, cwd, commands);
+      host.broadcast('heteroAgentCommandsUpdated', {
+        agentType: session.agentType,
+        commands,
+        cwd,
+      });
+    },
     onEvents: async (events: unknown[]) => {
       for (const event of events) {
         host.broadcast('heteroAgentEvent', { event, sessionId: session.sessionId });

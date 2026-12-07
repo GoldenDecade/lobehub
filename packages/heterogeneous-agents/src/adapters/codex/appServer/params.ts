@@ -15,6 +15,7 @@ import {
   parseConfigOverride,
 } from './args';
 import type { JsonValue, SandboxMode, ThreadStartParams, UserInput } from './protocol';
+import { extractCodexSkillInputs, type ResolveCodexSkillInputOptions } from './skillInput';
 
 export { buildCodexAppServerArgs, getCodexAppServerUnsupportedArgs } from './args';
 
@@ -126,9 +127,16 @@ export const buildCodexAppServerThreadParams = (
   };
 };
 
-export const buildCodexAppServerInput = (plan: AgentInputPlan): UserInput[] => {
+export const buildCodexAppServerInput = (
+  plan: AgentInputPlan,
+  options: ResolveCodexSkillInputOptions = {},
+): UserInput[] => {
   const input: UserInput[] = [];
-  if (plan.stdin) input.push({ text: plan.stdin, text_elements: [], type: 'text' });
+  if (plan.stdin) {
+    const extracted = extractCodexSkillInputs(plan.stdin, options);
+    input.push({ text: extracted.text, text_elements: [], type: 'text' });
+    input.push(...extracted.skillInputs);
+  }
 
   for (let index = 0; index < plan.args.length; index += 1) {
     if (plan.args[index] !== '--image') continue;

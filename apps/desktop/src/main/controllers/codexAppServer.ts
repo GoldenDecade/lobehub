@@ -152,7 +152,7 @@ export async function sendPromptWithCodexAppServer(
   });
   let inputPlan;
   try {
-    inputPlan = await buildAgentInput('codex', promptInput, { cacheDir: host.fileCacheDir });
+    inputPlan = await buildAgentInput('codex', promptInput, { cacheDir: host.fileCacheDir, cwd });
   } catch (error) {
     logger.error('Failed to prepare Codex app-server input:', error);
     throw new Error(
@@ -161,7 +161,7 @@ export async function sendPromptWithCodexAppServer(
     );
   }
 
-  const input = buildCodexAppServerInput(inputPlan);
+  const input = buildCodexAppServerInput(inputPlan, { cwd });
   const appServerArgs = buildCodexAppServerArgs(session.args);
   const initialModel = await resolveCodexInitialModel({ args: session.args, env: spawnEnv });
   if (initialModel?.model) {

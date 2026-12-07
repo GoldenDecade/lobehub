@@ -87,6 +87,12 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
   }
 
   @IpcMethod()
+  async getAvailableCommands(params: { agentType: string; cwd?: string }) {
+    const { getCachedAcpCommands } = await import('@/modules/heterogeneousAgent/acpCommandsCache');
+    return getCachedAcpCommands(params.agentType, params.cwd);
+  }
+
+  @IpcMethod()
   async listInterruptedRuns(...args: Parameters<Implementation['listInterruptedRuns']>) {
     return (await this.getImplementation()).listInterruptedRuns(...args);
   }

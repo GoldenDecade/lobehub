@@ -23,6 +23,13 @@ export {
 export { INHERITED_RUN_IDENTITY_ENV_KEYS, stripInheritedRunIdentity } from './runIdentityEnv';
 export const HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV = 'LOBEHUB_HETERO_EXEC_INHERIT_PROCESS_GROUP';
 export {
+  rewriteHeteroSkillTags,
+  type RewriteHeteroSkillTagsOptions,
+  type RewriteHeteroSkillTagsResult,
+  rewritePromptBlocksForAgent,
+  type RewrittenSkillReference,
+} from './nativeSkillSyntax';
+export {
   buildHeterogeneousPrompt,
   type HeterogeneousPromptContextProvider,
   HeterogeneousPromptEngine,

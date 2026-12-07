@@ -41,12 +41,20 @@ export const antigravitySkillRoots = (home = os.homedir()): AntigravityScanRoot[
     sourceRoot: path.join(home, '.gemini', 'config', 'skills'),
   },
   {
+    source: 'antigravity-global',
+    sourceRoot: path.join(home, '.gemini', 'antigravity-cli', 'skills'),
+  },
+  {
     source: 'antigravity-plugin',
     sourceRoot: path.join(home, '.gemini', 'config', 'plugins'),
   },
   {
     source: 'antigravity-builtin',
     sourceRoot: path.join(home, '.gemini', 'antigravity-cli', 'builtin', 'skills'),
+  },
+  {
+    source: 'antigravity-builtin',
+    sourceRoot: path.join(home, '.gemini', 'antigravity-cli', 'builtin', 'contrib', 'skills'),
   },
 ];
 

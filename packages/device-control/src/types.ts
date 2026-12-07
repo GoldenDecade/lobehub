@@ -26,7 +26,10 @@ export type ProjectSkillSource =
   | 'antigravity-global'
   | 'antigravity-plugin'
   | 'claude-code-builtin'
-  | 'claude-code-plugin';
+  | 'claude-code-command'
+  | 'claude-code-plugin'
+  | 'codex-builtin'
+  | 'codex-plugin';
 
 export interface ProjectSkillItem {
   description?: string;

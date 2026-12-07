@@ -1,16 +1,20 @@
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { resolveCodexSkillPath } from '../../adapters/codex/appServer/skillInput';
 import type {
   AgentContentBlock,
   AgentImageBlock,
   AgentPromptInput,
   AgentTextBlock,
 } from '../../protocol';
+import { rewritePromptBlocksForAgent } from '../../protocol/nativeSkillSyntax';
 import type { NormalizedImage, NormalizeImageOptions } from './normalizeImage';
 import { materializeImageToPath, normalizeImage } from './normalizeImage';
 
 export interface BuildAgentInputOptions extends NormalizeImageOptions {
+  /** Optional working directory used to resolve Codex skill paths for leading `/skill` chips. */
+  cwd?: string;
   /**
    * Directory used to materialize images for path-based agents (Codex/OpenCode). When
    * unset, falls back to `cacheDir`, then to a per-agent subdirectory under
@@ -119,8 +123,11 @@ const buildCodexInput = async (
   blocks: AgentContentBlock[],
   options: BuildAgentInputOptions,
 ): Promise<AgentInputPlan> => {
-  const text = collectText(blocks);
-  const imagePaths = await resolvePathInputImagePaths(blocks, options);
+  const rewritten = rewritePromptBlocksForAgent(blocks, 'codex', {
+    isCodexSkill: (name) => Boolean(resolveCodexSkillPath(name, { cwd: options.cwd })),
+  });
+  const text = collectText(rewritten);
+  const imagePaths = await resolvePathInputImagePaths(rewritten, options);
 
   return {
     args: imagePaths.flatMap((p) => ['--image', p]),
@@ -207,8 +214,13 @@ export const buildAgentInput = async (
   const blocks = toBlocks(prompt);
 
   switch (agentType) {
+    case 'claude-code': {
+      return buildClaudeCompatibleStdin(
+        rewritePromptBlocksForAgent(blocks, 'claude-code'),
+        options,
+      );
+    }
     case 'amp':
-    case 'claude-code':
     case 'codebuddy': {
       return buildClaudeCompatibleStdin(blocks, options);
     }

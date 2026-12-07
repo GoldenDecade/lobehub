@@ -11,6 +11,7 @@ import type { ServerDefaultHeterogeneousModelDescriptor } from '@lobechat/types'
 
 import { HETERO_AGENT_BINDINGS_DIR, HETERO_AGENT_RUNS_DIR } from '@/const/heteroAgent';
 
+import { inheritClaudeProfileResources } from './claudeProfileInheritance';
 import { startProviderBindingProxy } from './providerBindingProxy';
 import type { HarnessRuntime, ProviderBindingFilePlan, ProviderBindingPlan } from './types';
 
@@ -165,6 +166,9 @@ export const prepareHostedProviderBinding = async (params: {
     });
     await writeManagedFiles(profileDir, runDir, plan.profileFiles);
     await writeManagedFiles(runDir, runDir, plan.runFiles);
+    if (params.agentType === 'claude-code') {
+      await inheritClaudeProfileResources(profileDir);
+    }
 
     return {
       args: plan.args,
@@ -230,6 +234,9 @@ export const prepareHostedServerDefaultBinding = async (params: {
     });
     await writeManagedFiles(profileDir, runDir, plan.profileFiles);
     await writeManagedFiles(runDir, runDir, plan.runFiles);
+    if (params.agentType === 'claude-code') {
+      await inheritClaudeProfileResources(profileDir);
+    }
     return {
       args: plan.args,
       bindingKey: `server-default:v2:${digest}`,

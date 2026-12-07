@@ -142,6 +142,7 @@ export {
   parseAcpPermissionOptions,
   selectAcpPermissionOption,
 } from '../core/acp/agentSession';
+export { type AcpAvailableCommand } from '../core/acp/availableCommands';
 export {
   type AcpRpcErrorData,
   type AcpRpcMessage,

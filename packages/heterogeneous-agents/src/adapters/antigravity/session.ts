@@ -12,6 +12,7 @@ import { buildTraeAcpPrompt } from '../../core/acp/prompt';
 import type { AcpRpcMessage } from '../../core/acp/stdioClient';
 import { AcpRpcResponseError, AcpServerRequestError } from '../../core/acp/stdioClient';
 import type { AgentPromptInput } from '../../protocol';
+import { rewritePromptBlocksForAgent } from '../../protocol/nativeSkillSyntax';
 import type { BuildAgentInputOptions } from '../../spawn/input';
 import { buildAntigravityElicitationResponse, parseAntigravityQuestions } from './elicitation';
 import { buildAntigravityAcpLaunch } from './launch';
@@ -117,7 +118,13 @@ export interface AntigravityAcpSessionOptions extends AcpAgentSessionOptions {
 export const buildAntigravityAcpPrompt = (
   prompt: AgentPromptInput,
   options: BuildAgentInputOptions = {},
-): Promise<AntigravityAcpPromptBlock[]> => buildTraeAcpPrompt(prompt, options);
+): Promise<AntigravityAcpPromptBlock[]> => {
+  const normalized =
+    typeof prompt === 'string'
+      ? rewritePromptBlocksForAgent([{ text: prompt, type: 'text' }], 'antigravity')
+      : rewritePromptBlocksForAgent(prompt, 'antigravity');
+  return buildTraeAcpPrompt(normalized, options);
+};
 
 /** The response to a `session/prompt`: it carries a stop reason, or failed as one. */
 const isPromptResponse = (message: AcpRpcMessage): boolean => {
