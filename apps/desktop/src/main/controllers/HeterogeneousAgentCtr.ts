@@ -1,7 +1,9 @@
+import type { AskHeteroSideQuestionParams } from '@lobechat/electron-client-ipc';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 
 import type { ClaudeCodeAccountProfiles } from '@/modules/heterogeneousAgent/claudeCodeAccounts';
 import type { RemoteServerAuth } from '@/modules/heterogeneousAgent/fileStorePort';
+import type { SideQuestionRunner } from '@/modules/heterogeneousAgent/sideQuestionRunner';
 import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
 
 import type HeterogeneousAgentImplementation from './HeterogeneousAgentImpl';
@@ -21,6 +23,7 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
 
   private implementationPromise?: Promise<Implementation>;
   private claudeCodeAccountsPromise?: Promise<ClaudeCodeAccountProfiles>;
+  private sideQuestionRunnerPromise?: Promise<SideQuestionRunner>;
 
   /**
    * Resolved on this side of the lazy boundary and handed to the implementation.
@@ -90,6 +93,38 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
   async getAvailableCommands(params: { agentType: string; cwd?: string }) {
     const { getCachedAcpCommands } = await import('@/modules/heterogeneousAgent/acpCommandsCache');
     return getCachedAcpCommands(params.agentType, params.cwd);
+  }
+
+  private getSideQuestionRunner = (): Promise<SideQuestionRunner> => {
+    this.sideQuestionRunnerPromise ??= import('@/modules/heterogeneousAgent/sideQuestionRunner')
+      .then(
+        ({ SideQuestionRunner: Runner }) =>
+          new Runner({
+            broadcast: (channel, payload) =>
+              this.app.browserManager.broadcastToAllWindows(channel, payload as any),
+            getNetworkProxy: () => this.app.storeManager.get('networkProxy'),
+            resolveParentAgentSessionId: async (sessionId) =>
+              (await this.getImplementation())
+                .getSessionInfo({ sessionId })
+                .then((info) => info.agentSessionId)
+                .catch(() => undefined),
+          }),
+      )
+      .catch((error) => {
+        this.sideQuestionRunnerPromise = undefined;
+        throw error;
+      });
+    return this.sideQuestionRunnerPromise;
+  };
+
+  @IpcMethod()
+  async askSideQuestion(params: AskHeteroSideQuestionParams) {
+    return (await this.getSideQuestionRunner()).ask(params);
+  }
+
+  @IpcMethod()
+  async cancelSideQuestion(requestId: string) {
+    return (await this.getSideQuestionRunner()).cancel(requestId);
   }
 
   @IpcMethod()

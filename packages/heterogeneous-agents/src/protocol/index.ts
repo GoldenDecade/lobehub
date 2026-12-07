@@ -36,6 +36,12 @@ export {
   type HeterogeneousPromptEngineInput,
   type HeterogeneousPromptImage,
 } from './promptEngine';
+export {
+  buildSideQuestionPrompt,
+  type BuildSideQuestionPromptOptions,
+  SIDE_QUESTION_READ_ONLY_PREAMBLE,
+  type SideQuestionHistoryTurn,
+} from './sideQuestionPrompt';
 export type {
   AgentContentBlock,
   AgentImageBlock,

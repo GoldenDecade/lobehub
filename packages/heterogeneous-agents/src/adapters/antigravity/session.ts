@@ -24,7 +24,7 @@ export type AntigravityAcpPromptBlock = TraeAcpPromptBlock;
 interface AntigravityAcpInitializeResult {
   agentCapabilities?: {
     promptCapabilities?: { image?: boolean };
-    sessionCapabilities?: { resume?: unknown };
+    sessionCapabilities?: { fork?: unknown; resume?: unknown };
   };
   protocolVersion?: number | string;
 }
@@ -111,6 +111,10 @@ const resolveModelValue = (
 
 export interface AntigravityAcpSessionOptions extends AcpAgentSessionOptions {
   askUserBridge?: AskUserBridge;
+  /** Fork from an existing session without mutating it; falls back to `session/new`. */
+  forkSessionId?: string;
+  /** Rebuilds the initial prompt with seeded history when `session/fork` falls back to `session/new`. */
+  onForkFallback?: () => AntigravityAcpPromptBlock[];
   onModel?: (model: string) => void;
   prompt: AntigravityAcpPromptBlock[];
 }
@@ -158,6 +162,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
 > {
   /** Session updates before the prompt (a `session/load` replay) are history, not output. */
   private acceptUpdates = false;
+  private activePrompt: AntigravityAcpPromptBlock[];
   private readonly launch: ReturnType<typeof buildAntigravityAcpLaunch>;
   private writingAnswer = false;
   /** Prompt responses handled so far, in stdout order. */
@@ -182,6 +187,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
       processLabel: 'Antigravity ACP',
       transport: TRANSPORT,
     });
+    this.activePrompt = options.prompt;
     this.launch = launch;
   }
 
@@ -248,7 +254,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
       );
     }
     if (
-      this.options.prompt.some((block) => block.type === 'image') &&
+      this.activePrompt.some((block) => block.type === 'image') &&
       initialized.agentCapabilities?.promptCapabilities?.image !== true
     ) {
       throw new Error(
@@ -259,7 +265,9 @@ export class AntigravityAcpSession extends AcpAgentSession<
 
   protected async establishSession(initialized: AntigravityAcpInitializeResult): Promise<string> {
     const sessionResult = await this.openSession(initialized);
-    const sessionId = sessionResult.sessionId ?? this.options.resumeSessionId;
+    const sessionId =
+      sessionResult.sessionId ??
+      (this.options.forkSessionId ? undefined : this.options.resumeSessionId);
     if (!sessionId) throw new Error('Antigravity ACP returned no session id');
 
     const model = await this.applySessionConfig(sessionId, sessionResult);
@@ -278,7 +286,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
   }
 
   protected buildPromptParams(sessionId: string): unknown {
-    return { prompt: this.options.prompt, sessionId };
+    return { prompt: this.activePrompt, sessionId };
   }
 
   /**
@@ -419,6 +427,26 @@ export class AntigravityAcpSession extends AcpAgentSession<
     initialized: AntigravityAcpInitializeResult,
   ): Promise<AntigravityAcpSessionResult> {
     const params = { cwd: this.options.cwd, mcpServers: [] };
+    const forkSessionId = this.options.forkSessionId;
+    if (forkSessionId) {
+      if (initialized.agentCapabilities?.sessionCapabilities?.fork !== undefined) {
+        try {
+          const forked = await this.client.request<AntigravityAcpSessionResult>('session/fork', {
+            ...params,
+            sessionId: forkSessionId,
+          });
+          await this.client.drain();
+          return forked;
+        } catch (error) {
+          if (!(error instanceof AcpRpcResponseError)) throw error;
+        }
+      }
+      if (this.options.onForkFallback) {
+        this.activePrompt = this.options.onForkFallback();
+      }
+      return this.client.request<AntigravityAcpSessionResult>('session/new', params);
+    }
+
     const resumeSessionId = this.options.resumeSessionId;
     if (!resumeSessionId) {
       return this.client.request<AntigravityAcpSessionResult>('session/new', params);

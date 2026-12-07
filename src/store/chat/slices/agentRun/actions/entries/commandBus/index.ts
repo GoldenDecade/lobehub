@@ -1,7 +1,7 @@
 import type { CommandType } from '@/features/ChatInput/InputEditor/ActionTag/types';
 
 import type { SendMessageWithContextParams } from '../conversationLifecycle';
-import { compactHandler, newTopicHandler } from './handlers';
+import { btwHandler, compactHandler, newTopicHandler } from './handlers';
 import { parseCommandsFromEditorData } from './parseCommands';
 import type { CommandHandlerContext, CommandRegistry, CommandSendOverrides } from './types';
 
@@ -18,9 +18,11 @@ export {
   parseSelectedToolsFromEditorData,
   parseSingleAgentMentionDirectRoute,
 } from './parseCommands';
+export { executeBtwSideQuestion, extractBtwQuestion } from './sideQuestion';
 export type { CommandSendOverrides } from './types';
 
 const COMMAND_REGISTRY: CommandRegistry = {
+  btw: btwHandler,
   compact: compactHandler,
   newTopic: newTopicHandler,
 };

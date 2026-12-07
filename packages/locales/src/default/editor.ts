@@ -62,6 +62,7 @@ export default {
   'actionTag.tooltip.skill': 'Loads a reusable skill package for this request.',
   'actionTag.tooltip.tool': 'Marks a tool the user explicitly selected for this request.',
   'slash.alert': 'Alert',
+  'slash.btw': 'Side question (/btw)',
   'slash.chart': 'Chart',
   'slash.compact': 'Compact context',
   'slash.footnote': 'Footnote',

@@ -26,6 +26,7 @@ import { projectFileActions } from '@/store/projectFile';
 import { resourcePermissionActions } from '@/store/resourcePermission';
 import { sandboxActions } from '@/store/sandbox';
 import { useSessionStore } from '@/store/session';
+import { sideQuestionActions } from '@/store/sideQuestion';
 import { statsActions } from '@/store/stats';
 import { useTaskStore } from '@/store/task';
 import { useToolStore } from '@/store/tool';
@@ -73,6 +74,7 @@ const resetableActions: ResetableStore[] = [
   projectFileActions,
   resourcePermissionActions,
   sandboxActions,
+  sideQuestionActions,
   statsActions,
   workActions,
 ];

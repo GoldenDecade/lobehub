@@ -15,3 +15,10 @@ export const newTopicHandler: CommandHandler = () => {
 export const compactHandler: CommandHandler = () => {
   return { triggerCompression: true };
 };
+
+/**
+ * /btw — Launch an isolated read-only side question without mutating the main conversation.
+ */
+export const btwHandler: CommandHandler = () => {
+  return { triggerSideQuestion: true };
+};

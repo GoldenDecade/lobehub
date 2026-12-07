@@ -71,6 +71,7 @@
   "skillFrontmatter.saveFailed": "元信息未保存。请重试，或继续编辑。",
   "skillFrontmatter.title": "技能元信息",
   "slash.alert": "提示块",
+  "slash.btw": "临时旁问 (/btw)",
   "slash.chart": "图表",
   "slash.compact": "压缩上下文",
   "slash.footnote": "脚注",

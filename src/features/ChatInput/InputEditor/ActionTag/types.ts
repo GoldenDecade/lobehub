@@ -23,7 +23,7 @@ export type ActionTagCategory =
 // literal `/goal ` prefix the runtime keys off (see `isGoalPrompt`), and exists
 // as a tag so the marker is structured in `editorData` instead of being a
 // hidden send-time string.
-export type CommandType = 'compact' | 'newTopic' | 'goal';
+export type CommandType = 'compact' | 'newTopic' | 'goal' | 'btw';
 
 /**
  * The action-tag type carrying the "this message opens a goal" marker.
@@ -55,3 +55,5 @@ export const BUILTIN_COMMANDS: ActionTagData[] = [
   { category: 'command', label: 'newTopic', type: 'newTopic' },
   { category: 'command', label: 'compact', type: 'compact' },
 ];
+
+export const BTW_COMMAND: ActionTagData = { category: 'command', label: 'btw', type: 'btw' };

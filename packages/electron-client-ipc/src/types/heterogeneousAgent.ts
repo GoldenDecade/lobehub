@@ -1,8 +1,10 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import type { SideQuestionHistoryTurn } from '@lobechat/heterogeneous-agents/protocol';
 import type {
   CodexQuotaSnapshot,
   CodexRateLimitResetOutcome,
 } from '@lobechat/heterogeneous-agents/quota';
+import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 export {
   AMP_CLI_INSTALL_COMMANDS,
@@ -61,6 +63,7 @@ export interface HeterogeneousAgentRateLimitInfo {
 // The Claude quota snapshot shapes are shared with the device RPC path
 // (`lh connect` samples the same snapshot), so they live in the
 // heterogeneous-agents quota entry; re-export them for existing IPC callers.
+export type { SideQuestionHistoryTurn } from '@lobechat/heterogeneous-agents/protocol';
 export type {
   ClaudeCodeAccountIdentity,
   ClaudeCodeAccountResolution,
@@ -84,7 +87,43 @@ export type {
   KimiCodeQuotaSnapshot,
   KimiCodeQuotaUnavailableReason,
 } from '@lobechat/heterogeneous-agents/quota';
-export type { AcpAvailableCommand } from '@lobechat/heterogeneous-agents/spawn';
+export type { AcpAvailableCommand, AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+
+export type SideQuestionExecutionMode = 'fallback' | 'fork';
+
+export interface AskHeteroSideQuestionParams {
+  agentType: HeterogeneousAgentType;
+  args?: string[];
+  command?: string;
+  cwd: string;
+  env?: Record<string, string>;
+  history: SideQuestionHistoryTurn[];
+  isMainRunning: boolean;
+  parentAgentSessionId?: string;
+  question: string;
+  requestId: string;
+  sessionId?: string;
+}
+
+export interface AskHeteroSideQuestionResult {
+  mode: SideQuestionExecutionMode;
+  requestId: string;
+}
+
+export interface HeteroSideQuestionEventPayload {
+  event: AgentStreamEvent;
+  requestId: string;
+}
+
+export interface HeteroSideQuestionCompletePayload {
+  mode: SideQuestionExecutionMode;
+  requestId: string;
+}
+
+export interface HeteroSideQuestionErrorPayload {
+  error: string;
+  requestId: string;
+}
 
 export interface CodexRateLimitResetResult {
   outcome: CodexRateLimitResetOutcome;

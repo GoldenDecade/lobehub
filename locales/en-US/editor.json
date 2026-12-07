@@ -71,6 +71,7 @@
   "skillFrontmatter.saveFailed": "Metadata was not saved. Retry, or keep editing.",
   "skillFrontmatter.title": "Skill metadata",
   "slash.alert": "Alert",
+  "slash.btw": "Side question (/btw)",
   "slash.chart": "Chart",
   "slash.compact": "Compact context",
   "slash.footnote": "Footnote",

@@ -1,7 +1,11 @@
 import type { IconProps } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 
-import { ARTBOARD_TAB_PREFIX, CANVAS_TAB_PREFIX } from '@/store/global/initialState';
+import {
+  ARTBOARD_TAB_PREFIX,
+  CANVAS_TAB_PREFIX,
+  SIDE_QUESTION_TAB_PREFIX,
+} from '@/store/global/initialState';
 
 export interface SidebarTabDescriptor {
   icon: IconProps['icon'];
@@ -31,10 +35,12 @@ export const isWorkTab = (tab: string) => isCanvasTab(tab) || isArtboardTab(tab)
 export const isMcpAppTab = (tab: string) =>
   tab.startsWith('mcp-app:') || tab.startsWith('mcp-entry:');
 
-// Browser pages, canvases and artboards belong to one conversation, so pinning them
-// across every topic of the agent would reopen content that does not exist there.
+export const isSideQuestionTab = (tab: string) => tab.startsWith(SIDE_QUESTION_TAB_PREFIX);
+
+// Browser pages, canvases, artboards and side questions belong to one conversation,
+// so pinning them across every topic would reopen content that does not exist there.
 export const isDynamicTab = (tab: string) =>
-  isBrowserTab(tab) || isWorkTab(tab) || isMcpAppTab(tab);
+  isBrowserTab(tab) || isWorkTab(tab) || isMcpAppTab(tab) || isSideQuestionTab(tab);
 
 export const browserSessionIdOfTab = (baseSessionId: string, tab: string) =>
   tab === BROWSER_TAB_KEY

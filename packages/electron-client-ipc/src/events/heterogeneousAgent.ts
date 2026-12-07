@@ -1,4 +1,10 @@
-import type { AcpAvailableCommand, HeterogeneousAgentRuntimeStatus } from '../types';
+import type {
+  AcpAvailableCommand,
+  HeterogeneousAgentRuntimeStatus,
+  HeteroSideQuestionCompletePayload,
+  HeteroSideQuestionErrorPayload,
+  HeteroSideQuestionEventPayload,
+} from '../types';
 
 export interface HeterogeneousAgentBroadcastEvents {
   heteroAgentCommandsUpdated: (params: {
@@ -7,4 +13,7 @@ export interface HeterogeneousAgentBroadcastEvents {
     cwd: string;
   }) => void;
   heteroAgentRuntimeStatus: (params: HeterogeneousAgentRuntimeStatus) => void;
+  heteroSideQuestionComplete: (params: HeteroSideQuestionCompletePayload) => void;
+  heteroSideQuestionError: (params: HeteroSideQuestionErrorPayload) => void;
+  heteroSideQuestionEvent: (params: HeteroSideQuestionEventPayload) => void;
 }

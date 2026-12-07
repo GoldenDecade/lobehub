@@ -1,11 +1,16 @@
 import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
-import { DraftingCompassIcon, Globe2Icon, PanelsTopLeftIcon } from 'lucide-react';
+import {
+  DraftingCompassIcon,
+  Globe2Icon,
+  MessageCircleQuestionIcon,
+  PanelsTopLeftIcon,
+} from 'lucide-react';
 import { Activity, lazy, memo, Suspense, useEffect } from 'react';
 
 import BoardTabLabel from '@/features/Artboard/Conversation/BoardTabLabel';
 import { mcpEntryInstanceId } from '@/features/MCPApp/entrypoints';
-import { artboardIdOfTab, canvasIdOfTab } from '@/store/global/initialState';
+import { artboardIdOfTab, canvasIdOfTab, sideQuestionIdOfTab } from '@/store/global/initialState';
 import { mcpAppActions } from '@/store/mcpApp/action';
 import { useMcpAppStore } from '@/store/mcpApp/store';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -19,10 +24,12 @@ import {
   isArtboardTab,
   isBrowserTab,
   isCanvasTab,
+  isSideQuestionTab,
   type SidebarTabDescriptor,
 } from './dynamicTabs';
 import { McpAppTabIcon, McpAppTabLabel } from './McpAppTabLabel';
 import { McpEntryTabIcon, McpEntryTabLabel } from './McpEntryTabLabel';
+import { SideQuestionTabLabel } from './SideQuestion/SideQuestionTabLabel';
 
 const McpAppPane = lazy(() => import('./McpAppPane').then((m) => ({ default: m.McpAppPane })));
 const McpEntryPane = lazy(() =>
@@ -30,6 +37,9 @@ const McpEntryPane = lazy(() =>
 );
 const BrowserPane = lazy(() => import('./Browser'));
 const BoardPane = lazy(() => import('@/features/Artboard/Conversation/BoardPane'));
+const SideQuestionPane = lazy(() =>
+  import('./SideQuestion/SideQuestionPane').then((m) => ({ default: m.SideQuestionPane })),
+);
 
 // Inline, because StyleX layout rules can lose to the `.lobe-flex` class of
 // Flexbox depending on stylesheet order.
@@ -76,6 +86,14 @@ export const dynamicTabDescriptor = (
       icon: DraftingCompassIcon,
       key: tab,
       label: <BoardTabLabel artboardId={artboardId} />,
+    };
+  }
+  const sideQuestionId = sideQuestionIdOfTab(tab);
+  if (sideQuestionId) {
+    return {
+      icon: MessageCircleQuestionIcon,
+      key: tab,
+      label: <SideQuestionTabLabel sideQuestionId={sideQuestionId} />,
     };
   }
   if (!isBrowserTab(tab)) return;
@@ -201,6 +219,15 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
             <Flexbox flex={1} style={BOARD_PANE}>
               <Suspense fallback={null}>
                 <BoardPane artboardId={artboardIdOfTab(tab)!} />
+              </Suspense>
+            </Flexbox>
+          </Activity>
+        ))}
+        {openedTabs.filter(isSideQuestionTab).map((tab) => (
+          <Activity key={tab} mode={visible && activeTab === tab ? 'visible' : 'hidden'}>
+            <Flexbox flex={1} style={PANE}>
+              <Suspense fallback={null}>
+                <SideQuestionPane sideQuestionId={sideQuestionIdOfTab(tab)!} />
               </Suspense>
             </Flexbox>
           </Activity>

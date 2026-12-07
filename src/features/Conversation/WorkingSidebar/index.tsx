@@ -82,6 +82,7 @@ import {
   isBrowserTab,
   isDynamicTab,
   isMcpAppTab,
+  isSideQuestionTab,
   isWorkTab,
   type SidebarTabDescriptor,
 } from './dynamicTabs';
@@ -494,6 +495,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       availableTabs.has(tab) ||
       (browserAvailable && isBrowserTab(tab)) ||
       isWorkTab(tab) ||
+      isSideQuestionTab(tab) ||
       (mcpAppsEnabled && isMcpAppTab(tab)),
     [availableTabs, browserAvailable, mcpAppsEnabled],
   );

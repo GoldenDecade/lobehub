@@ -1,5 +1,7 @@
 import type {
   AcpAvailableCommand,
+  AskHeteroSideQuestionParams,
+  AskHeteroSideQuestionResult,
   ClaudeCodeAccountResolution,
   ClaudeCodeLocalAccount,
   ClaudeCodeQuotaSnapshot,
@@ -256,6 +258,14 @@ class HeterogeneousAgentService {
     toolCallId: string;
   }) {
     return this.ipc.heterogeneousAgent.submitIntervention(params);
+  }
+
+  async askSideQuestion(params: AskHeteroSideQuestionParams): Promise<AskHeteroSideQuestionResult> {
+    return this.ipc.heterogeneousAgent.askSideQuestion(params);
+  }
+
+  async cancelSideQuestion(requestId: string): Promise<boolean> {
+    return this.ipc.heterogeneousAgent.cancelSideQuestion(requestId);
   }
 }
 

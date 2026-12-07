@@ -5,7 +5,12 @@ import { SkillsIcon } from '@lobehub/ui/icons';
 import isEqual from 'fast-deep-equal';
 import Fuse from 'fuse.js';
 import { $getSelection, $isRangeSelection } from 'lexical';
-import { ArchiveIcon, MessageSquarePlusIcon, TargetIcon } from 'lucide-react';
+import {
+  ArchiveIcon,
+  MessageCircleQuestionIcon,
+  MessageSquarePlusIcon,
+  TargetIcon,
+} from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -31,7 +36,7 @@ import { useTopicId } from '../../hooks/useTopicId';
 import { useChatInputStore } from '../../store';
 import { INSERT_ACTION_TAG_COMMAND, type InsertActionTagPayload } from './command';
 import { insertGoalTag } from './goalTag';
-import { type ActionTagData, BUILTIN_COMMANDS, GOAL_COMMAND_TYPE } from './types';
+import { type ActionTagData, BTW_COMMAND, BUILTIN_COMMANDS, GOAL_COMMAND_TYPE } from './types';
 import { useInstalledSkillsAndTools } from './useInstalledSkillsAndTools';
 
 type SlashItem = NonNullable<SlashOptions['items'] extends (infer U)[] ? U : never>;
@@ -45,6 +50,7 @@ interface SlashMenuOption {
 }
 
 const COMMAND_ICONS: Record<string, any> = {
+  btw: MessageCircleQuestionIcon,
   compact: ArchiveIcon,
   newTopic: MessageSquarePlusIcon,
 };
@@ -283,6 +289,9 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         for (const action of BUILTIN_COMMANDS) {
           if (action.type === 'newTopic' && !activeTopicId) continue;
           allItems.push(makeCommandItem(action) as SlashItem);
+        }
+        if (isHetero) {
+          allItems.push(makeCommandItem(BTW_COMMAND) as SlashItem);
         }
       }
 

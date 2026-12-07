@@ -69,6 +69,11 @@ export const artboardTabKey = (artboardId: string) => `${ARTBOARD_TAB_PREFIX}${a
 export const artboardIdOfTab = (tab: string) =>
   tab.startsWith(ARTBOARD_TAB_PREFIX) ? tab.slice(ARTBOARD_TAB_PREFIX.length) : undefined;
 
+export const SIDE_QUESTION_TAB_PREFIX = 'side-question:';
+export const sideQuestionTabKey = (id: string) => `${SIDE_QUESTION_TAB_PREFIX}${id}`;
+export const sideQuestionIdOfTab = (tab: string) =>
+  tab.startsWith(SIDE_QUESTION_TAB_PREFIX) ? tab.slice(SIDE_QUESTION_TAB_PREFIX.length) : undefined;
+
 export const DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS = {
   date: 160,
   name: 574,

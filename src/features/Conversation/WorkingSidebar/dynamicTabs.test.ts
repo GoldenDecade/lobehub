@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { artboardIdOfTab, artboardTabKey } from '@/store/global/initialState';
+import {
+  artboardIdOfTab,
+  artboardTabKey,
+  sideQuestionIdOfTab,
+  sideQuestionTabKey,
+} from '@/store/global/initialState';
 
-import { isArtboardTab, isDynamicTab, isWorkTab } from './dynamicTabs';
+import { isArtboardTab, isDynamicTab, isSideQuestionTab, isWorkTab } from './dynamicTabs';
 
 describe('artboard tabs', () => {
   it('round-trips an artboard id through its tab key', () => {
@@ -17,5 +22,13 @@ describe('artboard tabs', () => {
     expect(isWorkTab(tab)).toBe(true);
     expect(isWorkTab('canvas:cvs_1')).toBe(true);
     expect(isWorkTab('files')).toBe(false);
+  });
+
+  it('recognizes side-question tabs as dynamic conversation-scoped tabs', () => {
+    const tab = sideQuestionTabKey('btw_123');
+    expect(sideQuestionIdOfTab(tab)).toBe('btw_123');
+    expect(isSideQuestionTab(tab)).toBe(true);
+    expect(isDynamicTab(tab)).toBe(true);
+    expect(isSideQuestionTab('files')).toBe(false);
   });
 });

@@ -11,6 +11,8 @@ export interface CommandSendOverrides {
   forceNewTopic?: boolean;
   /** Trigger context compression directly (no message sent) */
   triggerCompression?: boolean;
+  /** Handle /btw side question cleanly instead of sending into main conversation */
+  triggerSideQuestion?: boolean;
 }
 
 export interface CommandHandlerContext {
