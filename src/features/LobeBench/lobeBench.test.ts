@@ -72,7 +72,7 @@ describe('lobeBench helpers', () => {
   it('reads a case title, index and connectors from an imported case', () => {
     const testCase = {
       content: {
-        environment: { mock: { services: ['twitter', 'lobe-skills', 'lobe-web-browsing'] } },
+        environment: { mock: { services: ['twitter', 'builtin-skills', 'lobe-web-browsing'] } },
         input: 'Generate an X daily brief\nfrom recent posts',
       },
       id: 'tc_1',
