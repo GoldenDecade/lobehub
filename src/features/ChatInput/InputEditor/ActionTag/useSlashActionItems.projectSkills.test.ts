@@ -166,4 +166,54 @@ describe('useSlashActionItems · project skills', () => {
       'claude-code',
     );
   });
+
+  it('maps shared .agents/skills and ACP commands as cliSkill for antigravity while keeping codex as projectSkill', async () => {
+    state.composerTopicId = 'pane-topic';
+    state.heterogeneousProvider = { type: 'antigravity' };
+    state.projectSkillsResult = {
+      root: '/repo/pane',
+      skills: [
+        {
+          description: 'Shared repo skill',
+          name: 'code-review',
+          path: '/repo/pane/.agents/skills/code-review/SKILL.md',
+          previewRoot: '/repo/pane',
+          scope: 'project',
+          skillDir: '/repo/pane/.agents/skills/code-review',
+          source: '.agents/skills',
+        },
+        {
+          description: 'Boost reasoning',
+          name: 'boost',
+          path: '',
+          previewRoot: '',
+          scope: 'device',
+          skillDir: 'antigravity-command:boost',
+          source: 'antigravity-builtin',
+        },
+      ],
+      source: '.agents/skills',
+    };
+
+    const { result, rerender } = renderHook(() => useSlashActionItems());
+    const agyItems = await result.current(null);
+
+    expect(agyItems.find((item: any) => item.key === 'project-skill-code-review')).toMatchObject({
+      label: 'code-review',
+      metadata: { category: 'cliSkill', type: 'code-review' },
+    });
+    expect(agyItems.find((item: any) => item.key === 'project-skill-boost')).toMatchObject({
+      label: 'boost',
+      metadata: { category: 'cliSkill', type: 'boost' },
+    });
+
+    state.heterogeneousProvider = { type: 'codex' };
+    rerender();
+    const codexItems = await result.current(null);
+
+    expect(codexItems.find((item: any) => item.key === 'project-skill-code-review')).toMatchObject({
+      label: 'code-review',
+      metadata: { category: 'projectSkill', type: 'code-review' },
+    });
+  });
 });

@@ -170,10 +170,16 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
       });
 
       const makeProjectSkillItem = (skill: ProjectSkillItem): SlashMenuOption => {
-        // CLI-native skills live outside the runtime's `<available_skills>`
-        // registry, so the chip serializes as a literal `/name` the CLI expands.
-        // Shared filesystem skills stay a skill chip the runtime activates itself.
-        const category = isCliSlashSkillSource(skill.source) ? 'cliSkill' : 'projectSkill';
+        // Antigravity and Claude Code expand any `/name` skill natively (even
+        // shared `.agents/skills` / `.claude/skills` entries), so sending them
+        // as `cliSkill` serializes `/name` directly instead of `<skill>` tags
+        // and avoids populating `selectedSkillIds` (which blocks steering).
+        const category =
+          isCliSlashSkillSource(skill.source) ||
+          cliAgentType === 'antigravity' ||
+          cliAgentType === 'claude-code'
+            ? 'cliSkill'
+            : 'projectSkill';
         return {
           // Slash is already implied by the trigger + tag color, so we render the
           // bare skill name here.
@@ -353,6 +359,8 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
       t,
       editorInstance,
       activeTopicId,
+      isHetero,
+      cliAgentType,
       projectSkills,
       acpSlashCommands,
       installedSkills,

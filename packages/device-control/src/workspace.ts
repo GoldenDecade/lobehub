@@ -225,7 +225,7 @@ const listCliSkills = async (
   agentType: string | undefined,
   scope: string,
 ): Promise<ProjectSkillItem[]> => {
-  if (agentType === 'antigravity') return listAntigravitySkills();
+  if (agentType === 'antigravity') return listAntigravitySkills({ cwd: scope });
   if (agentType === 'claude-code') return listClaudeCodeSkills({ cwd: scope });
   if (agentType === 'codex') return listCodexSkills();
   return [];

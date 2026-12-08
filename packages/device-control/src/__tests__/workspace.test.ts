@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetAntigravitySkillsCache } from '../antigravitySkills';
 import { resetClaudeCodeBuiltinSkillsCache } from '../claudeCodeSkills';
 import { discoverAgentFiles, initWorkspace, listProjectSkills } from '../workspace';
 
@@ -37,11 +38,13 @@ beforeEach(async () => {
   base = await mkdtemp(path.join(tmpdir(), 'workspace-scan-'));
   home = path.join(base, 'home');
   await mkdir(home, { recursive: true });
+  resetAntigravitySkillsCache();
   resetClaudeCodeBuiltinSkillsCache();
   detectHeterogeneousCliCommand.mockReset().mockResolvedValue({ available: false });
 });
 
 afterEach(async () => {
+  resetAntigravitySkillsCache();
   resetClaudeCodeBuiltinSkillsCache();
   await rm(base, { force: true, recursive: true });
 });
