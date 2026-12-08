@@ -1089,3 +1089,54 @@ export interface DeviceCliRestartParams {
 export type DeviceCliUpdateStateResult =
   | { state: DeviceCliUpdateState; status: 'ok' }
   | { message: string; status: 'rejected' | 'unavailable' | 'unsupported' };
+
+// ─── Remote /btw Side Questions ───
+
+export type DeviceSideQuestionExecutionMode = 'fallback' | 'fork';
+
+export type DeviceSideQuestionStatus = 'cancelled' | 'done' | 'error' | 'running';
+
+export interface DeviceSideQuestionHistoryTurn {
+  content: string;
+  role: 'assistant' | 'user';
+}
+
+export interface DeviceStartSideQuestionParams {
+  agentType: string;
+  args?: string[];
+  command?: string;
+  cwd: string;
+  env?: Record<string, string>;
+  history: DeviceSideQuestionHistoryTurn[];
+  isMainRunning: boolean;
+  parentAgentSessionId?: string;
+  question: string;
+  requestId: string;
+}
+
+export interface DeviceStartSideQuestionResult {
+  client?: DeviceClient;
+  mode: DeviceSideQuestionExecutionMode;
+  requestId: string;
+}
+
+export interface DevicePollSideQuestionParams {
+  cursor: number;
+  requestId: string;
+}
+
+export interface DevicePollSideQuestionResult {
+  error?: string;
+  events: unknown[];
+  mode: DeviceSideQuestionExecutionMode;
+  nextCursor: number;
+  status: DeviceSideQuestionStatus;
+}
+
+export interface DeviceCancelSideQuestionParams {
+  requestId: string;
+}
+
+export interface DeviceCancelSideQuestionResult {
+  cancelled: boolean;
+}

@@ -9,6 +9,10 @@ import {
   DeviceMetricsSampler,
   pushMetrics,
 } from '@lobechat/device-control';
+import {
+  createSideQuestionDeps,
+  SideQuestionSessionManager,
+} from '@lobechat/device-control/side-question';
 import { createTerminalDeps, TerminalSessionManager } from '@lobechat/device-control/terminal';
 import { GatewayClient } from '@lobechat/device-gateway-client';
 import { listHeterogeneousAgentModels } from '@lobechat/heterogeneous-agents/models';
@@ -602,12 +606,18 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     shutdown: (exitCode) => shutdown(exitCode),
   });
 
+  const sideQuestions = new SideQuestionSessionManager({
+    client: 'cli',
+    clientVersion: cliVersion,
+  });
+
   const deviceControlDeps: DeviceControlDeps = {
     // Provider credentials the server installs for this device's agent runs;
     // `spawnHeteroAgentRun` applies them.
     ...createAgentCredentialDeps(),
     ...(managed && createManagedCommandDeps(managed.config.serverUrl, () => auth.token)),
     checkCliUpdate: maintenance.check,
+    ...createSideQuestionDeps(sideQuestions),
     ...createTerminalDeps(terminals),
     getCliUpdateState: maintenance.getState,
     getLocalFilePreview: defaultGetLocalFilePreview,

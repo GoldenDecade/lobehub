@@ -152,7 +152,7 @@
   "btw.modeFork": "原生分支会话",
   "btw.readOnly": "只读模式",
   "btw.reasoning": "思考过程",
-  "btw.remoteNotSupported": "/btw 临时旁问目前仅支持本地桌面端会话",
+  "btw.remoteNotSupported": "/btw 临时旁问仅支持本地桌面端或已连接设备会话",
   "btw.send": "发送",
   "btw.tabTitle": "临时旁问",
   "btw.thinking": "回答中...",

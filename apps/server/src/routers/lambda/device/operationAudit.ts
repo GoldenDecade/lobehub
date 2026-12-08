@@ -9,6 +9,7 @@ import type { DeviceOperationRecord } from '@/business/server/deviceOperationAud
  */
 export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'browseDirectory',
+  'cancelSideQuestion',
   'closeTerminal',
   'copyAssetForPublish',
   'copyProjectFiles',
@@ -24,6 +25,8 @@ export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'readExternalAssetForPublish',
   'renameProjectFile',
   'revertGitFile',
+  'searchProjectFiles',
+  'startSideQuestion',
   'statPath',
   'trashProjectFiles',
   'writeProjectFile',

@@ -2,15 +2,34 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { sideQuestionActions, sideQuestionSelectors, useSideQuestionStore } from './index';
 
-const { askSideQuestionMock, cancelSideQuestionMock } = vi.hoisted(() => ({
+const {
+  askSideQuestionMock,
+  cancelRemoteSideQuestionMock,
+  cancelSideQuestionMock,
+  pollRemoteSideQuestionMock,
+  startRemoteSideQuestionMock,
+} = vi.hoisted(() => ({
   askSideQuestionMock: vi.fn(),
+  cancelRemoteSideQuestionMock: vi.fn(),
   cancelSideQuestionMock: vi.fn(),
+  pollRemoteSideQuestionMock: vi.fn(),
+  startRemoteSideQuestionMock: vi.fn(),
 }));
 
 vi.mock('@/services/electron/heterogeneousAgent', () => ({
   heterogeneousAgentService: {
     askSideQuestion: askSideQuestionMock,
     cancelSideQuestion: cancelSideQuestionMock,
+  },
+}));
+
+vi.mock('@/libs/trpc/client', () => ({
+  lambdaClient: {
+    device: {
+      cancelSideQuestion: { mutate: cancelRemoteSideQuestionMock },
+      pollSideQuestion: { mutate: pollRemoteSideQuestionMock },
+      startSideQuestion: { mutate: startRemoteSideQuestionMock },
+    },
   },
 }));
 
@@ -123,5 +142,89 @@ describe('sideQuestion store', () => {
 
     sideQuestionActions.removeSession(id);
     expect(sideQuestionSelectors.sessionById(id)(useSideQuestionStore.getState())).toBeUndefined();
+  });
+
+  it('polls remote device side questions until completion and supports remote cancellation', async () => {
+    startRemoteSideQuestionMock.mockResolvedValue({
+      client: 'desktop',
+      mode: 'fork',
+      requestId: 'ignored',
+    });
+    pollRemoteSideQuestionMock
+      .mockResolvedValueOnce({
+        events: [
+          {
+            data: { chunkType: 'text', content: 'Remote ' },
+            operationId: 'op',
+            timestamp: 1,
+            type: 'stream_chunk',
+          },
+        ],
+        mode: 'fork',
+        nextCursor: 1,
+        status: 'running',
+      })
+      .mockResolvedValueOnce({
+        events: [
+          {
+            data: { chunkType: 'text', content: 'answer' },
+            operationId: 'op',
+            timestamp: 2,
+            type: 'stream_chunk',
+          },
+        ],
+        mode: 'fork',
+        nextCursor: 2,
+        status: 'done',
+      });
+    cancelRemoteSideQuestionMock.mockResolvedValue({ cancelled: true });
+
+    const id = await sideQuestionActions.askSideQuestion({
+      agentType: 'antigravity',
+      cwd: '/remote/repo',
+      deviceId: 'remote-dev-1',
+      history: [],
+      isMainRunning: false,
+      parentAgentSessionId: 'agy-remote-1',
+      question: 'Remote check?',
+    });
+
+    await vi.waitFor(() => {
+      const session = sideQuestionSelectors.sessionById(id)(useSideQuestionStore.getState());
+      expect(session?.turns[0]?.status).toBe('done');
+    });
+
+    const completed = sideQuestionSelectors.sessionById(id)(useSideQuestionStore.getState());
+    expect(completed?.deviceClient).toBe('desktop');
+    expect(completed?.turns[0]?.answer).toBe('Remote answer');
+    expect(pollRemoteSideQuestionMock).toHaveBeenCalledTimes(2);
+    expect(askSideQuestionMock).not.toHaveBeenCalled();
+
+    // Test remote cancel
+    let resolvePoll: (val: any) => void;
+    pollRemoteSideQuestionMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve;
+        }),
+    );
+
+    await sideQuestionActions.askSideQuestion({
+      agentType: 'antigravity',
+      cwd: '/remote/repo',
+      history: [],
+      isMainRunning: false,
+      question: 'Cancel remote?',
+      sideQuestionId: id,
+    });
+
+    await sideQuestionActions.cancelTurn(id);
+    expect(cancelRemoteSideQuestionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        client: 'desktop',
+        deviceId: 'remote-dev-1',
+      }),
+    );
+    resolvePoll!({ events: [], mode: 'fork', nextCursor: 0, status: 'cancelled' });
   });
 });

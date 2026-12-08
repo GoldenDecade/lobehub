@@ -8,6 +8,7 @@ import {
 import { app as electronApp } from 'electron';
 
 import type { App } from '@/core/App';
+import { getRemoteSideQuestionDeps } from '@/modules/heterogeneousAgent/remoteSideQuestion';
 import { getRemoteTerminalDeps } from '@/modules/terminal/remote';
 import { updaterConfig } from '@/modules/updater/configs';
 import { createRemoteAppUpdateDeps } from '@/modules/updater/remoteUpdate';
@@ -79,5 +80,6 @@ export const createDesktopDeviceControlDeps = (app: App): DeviceControlDeps => {
       getUpdater: () => app.getUpdaterManager(),
     }),
     ...getRemoteTerminalDeps(),
+    ...getRemoteSideQuestionDeps(app),
   };
 };

@@ -142,6 +142,7 @@ export const SideQuestionPane = memo<{ sideQuestionId: string }>(({ sideQuestion
       args: session.args,
       command: session.command,
       cwd: session.cwd,
+      deviceId: session.deviceId,
       env: session.env,
       history: session.parentHistory,
       isMainRunning: false,

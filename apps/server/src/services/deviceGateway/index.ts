@@ -20,6 +20,7 @@ import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
 import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
+import * as sideQuestion from './sideQuestion';
 import * as terminal from './terminal';
 import type { DeviceClientGetter, DeviceRpcArgs } from './types';
 import * as workspace from './workspace';
@@ -539,6 +540,18 @@ export class DeviceGateway {
 
   closeTerminal(...args: DeviceRpcArgs<typeof terminal.closeTerminal>) {
     return terminal.closeTerminal(this.clientGetter, ...args);
+  }
+
+  startSideQuestion(...args: DeviceRpcArgs<typeof sideQuestion.startSideQuestion>) {
+    return sideQuestion.startSideQuestion(this.clientGetter, ...args);
+  }
+
+  pollSideQuestion(...args: DeviceRpcArgs<typeof sideQuestion.pollSideQuestion>) {
+    return sideQuestion.pollSideQuestion(this.clientGetter, ...args);
+  }
+
+  cancelSideQuestion(...args: DeviceRpcArgs<typeof sideQuestion.cancelSideQuestion>) {
+    return sideQuestion.cancelSideQuestion(this.clientGetter, ...args);
   }
 
   getCliUpdateState(...args: DeviceRpcArgs<typeof clientUpdate.getCliUpdateState>) {

@@ -23,6 +23,7 @@ import {
   deviceRpcClients,
   executeDeviceRpc,
   MCP_UNSUPPORTED_MESSAGE,
+  SIDE_QUESTION_UNSUPPORTED_MESSAGE,
   TERMINAL_UNSUPPORTED_MESSAGE,
   TRASH_UNSUPPORTED_MESSAGE,
 } from '../dispatch';
@@ -972,6 +973,69 @@ describe('executeDeviceRpc', () => {
       ] as const) {
         await expect(executeDeviceRpc(method, { id: 'term_1' }, deps)).rejects.toThrow(
           TERMINAL_UNSUPPORTED_MESSAGE,
+        );
+      }
+    });
+  });
+
+  describe('remote side questions', () => {
+    const sideQuestionDeps = () => ({
+      cancelSideQuestion: vi.fn(async () => ({ cancelled: true })),
+      pollSideQuestion: vi.fn(async () => ({
+        events: [],
+        mode: 'fork' as const,
+        nextCursor: 0,
+        status: 'done' as const,
+      })),
+      startSideQuestion: vi.fn(async () => ({
+        client: 'desktop' as const,
+        mode: 'fork' as const,
+        requestId: 'req-1',
+      })),
+    });
+
+    it('publishes side-question RPCs on the device surface', () => {
+      expect(DEVICE_RPC_METHODS).toEqual(
+        expect.arrayContaining(['startSideQuestion', 'pollSideQuestion', 'cancelSideQuestion']),
+      );
+    });
+
+    it('routes each side-question RPC to its host handler', async () => {
+      const sq = sideQuestionDeps();
+      const deps: DeviceControlDeps = { ...makeDeps(), ...sq };
+
+      await executeDeviceRpc(
+        'startSideQuestion',
+        {
+          agentType: 'antigravity',
+          cwd: '/repo',
+          history: [],
+          isMainRunning: false,
+          question: 'Why?',
+          requestId: 'req-1',
+        },
+        deps,
+      );
+      expect(sq.startSideQuestion).toHaveBeenCalledWith(
+        expect.objectContaining({ agentType: 'antigravity', requestId: 'req-1' }),
+      );
+
+      await executeDeviceRpc('pollSideQuestion', { cursor: 0, requestId: 'req-1' }, deps);
+      expect(sq.pollSideQuestion).toHaveBeenCalledWith({ cursor: 0, requestId: 'req-1' });
+
+      await executeDeviceRpc('cancelSideQuestion', { requestId: 'req-1' }, deps);
+      expect(sq.cancelSideQuestion).toHaveBeenCalledWith({ requestId: 'req-1' });
+    });
+
+    it('refuses side-question RPCs when handlers are absent', async () => {
+      const deps = makeDeps();
+      for (const method of [
+        'startSideQuestion',
+        'pollSideQuestion',
+        'cancelSideQuestion',
+      ] as const) {
+        await expect(executeDeviceRpc(method, { requestId: 'req-1' }, deps)).rejects.toThrow(
+          SIDE_QUESTION_UNSUPPORTED_MESSAGE,
         );
       }
     });

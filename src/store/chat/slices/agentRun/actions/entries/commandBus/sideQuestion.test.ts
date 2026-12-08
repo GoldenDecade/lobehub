@@ -106,11 +106,16 @@ describe('commandBus /btw sideQuestion', () => {
     ]);
   });
 
-  it('blocks /btw cleanly on remote devices with warning toast', async () => {
+  it('dispatches /btw to connected remote devices with their bound deviceId and cwd', async () => {
     resolveTargetMock.mockReturnValue('device');
+    askSideQuestionMock.mockResolvedValue('btw-remote-1');
 
     const handled = await executeBtwSideQuestion({
-      agencyConfig: { boundDeviceId: 'remote-dev-99', executionTarget: 'device' },
+      agencyConfig: {
+        boundDeviceId: 'remote-dev-99',
+        executionTarget: 'device',
+        workingDirByDevice: { 'remote-dev-99': '/remote/repo' },
+      },
       agentId: 'agent-1',
       commandTriggered: false,
       context: { agentId: 'agent-1', topicId: 'topic-1' },
@@ -121,6 +126,58 @@ describe('commandBus /btw sideQuestion', () => {
     });
 
     expect(handled).toBe(true);
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(askSideQuestionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentType: 'antigravity',
+        cwd: '/remote/repo',
+        deviceId: 'remote-dev-99',
+        question: 'check status',
+      }),
+    );
+    expect(openWorkingSidebarMock).toHaveBeenCalledWith('side-question:btw-remote-1');
+  });
+
+  it('dispatches /btw from web when bound to a device, and blocks sandbox/auto targets', async () => {
+    isDesktopFlag = false;
+    resolveTargetMock.mockReturnValue('device');
+    askSideQuestionMock.mockResolvedValue('btw-web-1');
+
+    const handledWeb = await executeBtwSideQuestion({
+      agencyConfig: {
+        boundDeviceId: 'remote-dev-99',
+        executionTarget: 'device',
+        workingDirByDevice: { 'remote-dev-99': '/web/repo' },
+      },
+      agentId: 'agent-1',
+      commandTriggered: false,
+      context: { agentId: 'agent-1', topicId: 'topic-1' },
+      getChatState: () => ({ dbMessagesMap: {}, operations: {} }) as any,
+      heterogeneousProvider: { type: 'antigravity' },
+      isGatewayMode: true,
+      message: '/btw web check',
+    });
+
+    expect(handledWeb).toBe(true);
+    expect(askSideQuestionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/web/repo', deviceId: 'remote-dev-99' }),
+    );
+
+    askSideQuestionMock.mockClear();
+    resolveTargetMock.mockReturnValue('sandbox');
+
+    const handledSandbox = await executeBtwSideQuestion({
+      agencyConfig: { executionTarget: 'sandbox' },
+      agentId: 'agent-1',
+      commandTriggered: false,
+      context: { agentId: 'agent-1', topicId: 'topic-1' },
+      getChatState: () => ({ dbMessagesMap: {}, operations: {} }) as any,
+      heterogeneousProvider: { type: 'claude-code' },
+      isGatewayMode: true,
+      message: '/btw sandbox check',
+    });
+
+    expect(handledSandbox).toBe(true);
     expect(toastWarningMock).toHaveBeenCalledWith('btw.remoteNotSupported');
     expect(askSideQuestionMock).not.toHaveBeenCalled();
   });

@@ -3,6 +3,7 @@ import type {
   SideQuestionHistoryTurn,
 } from '@lobechat/electron-client-ipc';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import type { DeviceClient } from '@lobechat/types';
 
 export type SideQuestionTurnStatus = 'cancelled' | 'done' | 'error' | 'streaming';
 
@@ -24,6 +25,8 @@ export interface SideQuestionSession {
   command?: string;
   createdAt: number;
   cwd: string;
+  deviceClient?: DeviceClient;
+  deviceId?: string;
   env?: Record<string, string>;
   id: string;
   parentAgentSessionId?: string;

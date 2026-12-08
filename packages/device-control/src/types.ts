@@ -8,9 +8,15 @@
 
 import type {
   CheckAgentCredentialResult,
+  DeviceCancelSideQuestionParams,
+  DeviceCancelSideQuestionResult,
   DeviceClient,
   DeviceCliRestartParams,
   DeviceCliUpdateState,
+  DevicePollSideQuestionParams,
+  DevicePollSideQuestionResult,
+  DeviceStartSideQuestionParams,
+  DeviceStartSideQuestionResult,
   InstallAgentCredentialResult,
   RemoveAgentCredentialResult,
 } from '@lobechat/types';
@@ -436,6 +442,9 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * under Electron's home path.
    */
   agentCredentialRootDir?: string;
+  cancelSideQuestion?: (
+    params: DeviceCancelSideQuestionParams,
+  ) => Promise<DeviceCancelSideQuestionResult>;
   /**
    * Prove the installed agent credential works without spending model quota.
    * Optional like the other agent-credential handlers: a host provides them
@@ -505,6 +514,9 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * dispatcher fails the RPC with {@link MCP_UNSUPPORTED_MESSAGE}.
    */
   listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
+  pollSideQuestion?: (
+    params: DevicePollSideQuestionParams,
+  ) => Promise<DevicePollSideQuestionResult>;
   /** Read raw bytes after the user explicitly approved an external publish closure. */
   readExternalAssetForPublish?: (
     params: ExternalAssetForPublishParams,
@@ -526,6 +538,9 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
+  startSideQuestion?: (
+    params: DeviceStartSideQuestionParams,
+  ) => Promise<DeviceStartSideQuestionResult>;
   /**
    * Move files/folders to the OS trash. Optional: only a host with a desktop
    * shell (Electron `shell.trashItem`) has a recoverable trash, so the CLI omits

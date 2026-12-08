@@ -592,6 +592,58 @@ const cases: RpcCase[] = [
     name: 'closeTerminal',
     payload: { method: 'closeTerminal', params: { id: 't1' } },
   },
+  // ─── side question ───
+  {
+    address: address(15_000),
+    call: (g) =>
+      g.startSideQuestion({
+        ...base,
+        agentType: 'antigravity',
+        cwd: '/p',
+        history: [],
+        isMainRunning: false,
+        question: 'Why?',
+        requestId: 'sq1',
+      }),
+    failure: terminalThrow('startSideQuestion'),
+    name: 'startSideQuestion',
+    payload: {
+      method: 'startSideQuestion',
+      params: {
+        agentType: 'antigravity',
+        args: undefined,
+        command: undefined,
+        cwd: '/p',
+        env: undefined,
+        history: [],
+        isMainRunning: false,
+        parentAgentSessionId: undefined,
+        question: 'Why?',
+        requestId: 'sq1',
+      },
+    },
+  },
+  {
+    address: address(15_000),
+    call: (g) => g.pollSideQuestion({ ...base, cursor: 0, requestId: 'sq1' }),
+    failure: terminalThrow('pollSideQuestion'),
+    name: 'pollSideQuestion',
+    payload: { method: 'pollSideQuestion', params: { cursor: 0, requestId: 'sq1' } },
+  },
+  {
+    address: address(15_000, { clientKinds: ['desktop'] }),
+    call: (g) => g.pollSideQuestion({ ...base, client: 'desktop', cursor: 2, requestId: 'sq1' }),
+    failure: terminalThrow('pollSideQuestion'),
+    name: 'pollSideQuestion (pinned)',
+    payload: { method: 'pollSideQuestion', params: { cursor: 2, requestId: 'sq1' } },
+  },
+  {
+    address: address(15_000, { clientKinds: ['cli'] }),
+    call: (g) => g.cancelSideQuestion({ ...base, client: 'cli', requestId: 'sq1' }),
+    failure: terminalThrow('cancelSideQuestion'),
+    name: 'cancelSideQuestion',
+    payload: { method: 'cancelSideQuestion', params: { requestId: 'sq1' } },
+  },
 ];
 
 const expectFailure = async (

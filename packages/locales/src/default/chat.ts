@@ -418,7 +418,8 @@ export default {
   'btw.modeFork': 'Forked session',
   'btw.readOnly': 'Read-only',
   'btw.reasoning': 'Thinking',
-  'btw.remoteNotSupported': '/btw side questions currently run on local Desktop sessions only',
+  'btw.remoteNotSupported':
+    '/btw side questions require a local Desktop or connected device session',
   'btw.send': 'Send',
   'btw.tabTitle': 'Side Question',
   'btw.thinking': 'Answering...',

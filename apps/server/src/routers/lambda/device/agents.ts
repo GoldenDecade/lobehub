@@ -4,11 +4,13 @@ import {
   type ExternalAgentListing,
   type HeterogeneousAgentScanMap,
 } from '@lobechat/heterogeneous-agents';
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
+import { assertDeviceOperable } from './guards';
 import { deviceProcedure } from './procedures';
 
 // Derive the zod enums from the canonical config so new external agents are
@@ -24,6 +26,19 @@ const externalAgentTypeEnum = z.enum(EXTERNAL_AGENT_TYPES);
 // A cold WSL discovery can take 15 seconds to list distros and another
 // 30 seconds to probe them before validating binaries and reading profiles.
 const AGENT_PROBE_TIMEOUT_MS = 60_000;
+
+const sideQuestionClientSchema = z.enum(['cli', 'desktop']).optional();
+
+const relaySideQuestion = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    throw new TRPCError({
+      code: 'BAD_GATEWAY',
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+};
 
 export const agentsRouter = router({
   /**
@@ -227,5 +242,88 @@ export const agentsRouter = router({
       } catch {
         return {};
       }
+    }),
+  startSideQuestion: deviceProcedure
+    .input(
+      z.object({
+        agentType: z.string().min(1).max(64),
+        args: z.array(z.string()).optional(),
+        command: z.string().optional(),
+        cwd: z.string(),
+        deviceId: z.string(),
+        env: z.record(z.string(), z.string()).optional(),
+        history: z.array(
+          z.object({
+            content: z.string(),
+            role: z.enum(['assistant', 'user']),
+          }),
+        ),
+        isMainRunning: z.boolean(),
+        parentAgentSessionId: z.string().optional(),
+        question: z.string().min(1),
+        requestId: z.string().min(1).max(128),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'run a side question');
+      return relaySideQuestion(() =>
+        deviceGateway.startSideQuestion({
+          agentType: input.agentType,
+          args: input.args,
+          command: input.command,
+          cwd: input.cwd,
+          deviceId: input.deviceId,
+          env: input.env,
+          history: input.history,
+          isMainRunning: input.isMainRunning,
+          parentAgentSessionId: input.parentAgentSessionId,
+          question: input.question,
+          requestId: input.requestId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+      );
+    }),
+  pollSideQuestion: deviceProcedure
+    .input(
+      z.object({
+        client: sideQuestionClientSchema,
+        cursor: z.number().int().min(0),
+        deviceId: z.string(),
+        requestId: z.string().min(1).max(128),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'poll a side question');
+      return relaySideQuestion(() =>
+        deviceGateway.pollSideQuestion({
+          client: input.client,
+          cursor: input.cursor,
+          deviceId: input.deviceId,
+          requestId: input.requestId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+      );
+    }),
+  cancelSideQuestion: deviceProcedure
+    .input(
+      z.object({
+        client: sideQuestionClientSchema,
+        deviceId: z.string(),
+        requestId: z.string().min(1).max(128),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'cancel a side question');
+      return relaySideQuestion(() =>
+        deviceGateway.cancelSideQuestion({
+          client: input.client,
+          deviceId: input.deviceId,
+          requestId: input.requestId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+      );
     }),
 });

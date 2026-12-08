@@ -1,4 +1,5 @@
 import type {
+  AgentStreamEvent,
   HeteroSideQuestionCompletePayload,
   HeteroSideQuestionErrorPayload,
   HeteroSideQuestionEventPayload,
@@ -7,9 +8,10 @@ import type {
   SideQuestionHistoryTurn,
 } from '@lobechat/electron-client-ipc';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import type { DeviceClient } from '@lobechat/types';
 import { nanoid } from 'nanoid';
 
-import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
+import { sideQuestionService } from '@/services/sideQuestion';
 import type { StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -23,11 +25,15 @@ import { useSideQuestionStore } from './store';
 
 const n = setNamespace('sideQuestion');
 
+const REMOTE_POLL_INTERVAL_MS = 250;
+const MAX_CONSECUTIVE_POLL_FAILURES = 3;
+
 export interface AskSideQuestionInput {
   agentType: HeterogeneousAgentType;
   args?: string[];
   command?: string;
   cwd: string;
+  deviceId?: string;
   env?: Record<string, string>;
   history: SideQuestionHistoryTurn[];
   isMainRunning: boolean;
@@ -49,9 +55,27 @@ const readErrorDataMessage = (eventData: unknown): string | undefined => {
   return typeof message === 'string' && message.trim() ? message.trim() : undefined;
 };
 
+const sleepWithSignal = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
 export class SideQuestionActionImpl {
   readonly #get: () => SideQuestionState;
   readonly #set: StoreSetter<SideQuestionState>;
+  #remotePollAborts = new Map<string, AbortController>();
   #unsubscribers: Array<() => void> = [];
   #subscribed = false;
 
@@ -81,6 +105,22 @@ export class SideQuestionActionImpl {
     subscribe<HeteroSideQuestionErrorPayload>('heteroSideQuestionError', (payload) => {
       this.handleError(payload);
     });
+  }
+
+  private updateSessionClient(sessionId: string, client: DeviceClient): void {
+    const state = this.#get();
+    const session = state.sessions[sessionId];
+    if (!session || session.deviceClient === client) return;
+    this.#set(
+      {
+        sessions: {
+          ...state.sessions,
+          [sessionId]: { ...session, deviceClient: client },
+        },
+      },
+      false,
+      n('askSideQuestion/client'),
+    );
   }
 
   private updateTurn(
@@ -113,8 +153,85 @@ export class SideQuestionActionImpl {
     );
   }
 
+  private startRemotePolling({
+    client,
+    deviceId,
+    requestId,
+  }: {
+    client?: DeviceClient;
+    deviceId: string;
+    requestId: string;
+  }): void {
+    this.#remotePollAborts.get(requestId)?.abort();
+    const controller = new AbortController();
+    this.#remotePollAborts.set(requestId, controller);
+
+    void (async () => {
+      let cursor = 0;
+      let consecutiveFailures = 0;
+
+      try {
+        while (!controller.signal.aborted) {
+          try {
+            const res = await sideQuestionService.pollSideQuestion({
+              client,
+              cursor,
+              deviceId,
+              requestId,
+            });
+            consecutiveFailures = 0;
+
+            if (controller.signal.aborted) break;
+            for (const event of res.events) {
+              this.handleEvent({ event: event as AgentStreamEvent, requestId });
+            }
+            cursor = res.nextCursor;
+
+            if (res.status === 'done') {
+              this.handleComplete({ mode: res.mode, requestId });
+              break;
+            }
+            if (res.status === 'error') {
+              this.handleError({
+                error: res.error || 'Side question execution failed',
+                requestId,
+              });
+              break;
+            }
+            if (res.status === 'cancelled') {
+              this.updateTurn(
+                requestId,
+                (turn) => ({ ...turn, status: 'cancelled' }),
+                'pollRemote/cancelled',
+              );
+              break;
+            }
+          } catch (error) {
+            if (controller.signal.aborted) break;
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+              this.handleError({
+                error: error instanceof Error ? error.message : String(error),
+                requestId,
+              });
+              break;
+            }
+          }
+
+          await sleepWithSignal(REMOTE_POLL_INTERVAL_MS, controller.signal);
+        }
+      } finally {
+        if (this.#remotePollAborts.get(requestId) === controller) {
+          this.#remotePollAborts.delete(requestId);
+        }
+      }
+    })();
+  }
+
   async askSideQuestion(input: AskSideQuestionInput): Promise<string> {
-    this.ensureSubscribed();
+    if (!input.deviceId) {
+      this.ensureSubscribed();
+    }
 
     const question = input.question.trim();
     const sideQuestionId = input.sideQuestionId ?? `btw-${nanoid(10)}`;
@@ -157,9 +274,11 @@ export class SideQuestionActionImpl {
         ]
       : input.history;
 
+    const deviceId = input.deviceId ?? existing?.deviceId;
     const session: SideQuestionSession = existing
       ? {
           ...existing,
+          ...(deviceId ? { deviceId } : {}),
           turns: [...existing.turns, turn],
           updatedAt: now,
         }
@@ -169,6 +288,7 @@ export class SideQuestionActionImpl {
           command: input.command,
           createdAt: now,
           cwd: input.cwd,
+          ...(deviceId ? { deviceId } : {}),
           env: input.env,
           id: sideQuestionId,
           parentAgentSessionId: input.parentAgentSessionId,
@@ -197,11 +317,12 @@ export class SideQuestionActionImpl {
     );
 
     try {
-      const result = await heterogeneousAgentService.askSideQuestion({
+      const result = await sideQuestionService.startSideQuestion({
         agentType: session.agentType,
         args: session.args,
         command: session.command,
         cwd: session.cwd,
+        deviceId: session.deviceId,
         env: session.env,
         history: accumulatedHistory,
         isMainRunning: input.isMainRunning,
@@ -210,12 +331,22 @@ export class SideQuestionActionImpl {
         requestId,
         sessionId: session.parentSessionId,
       });
+      if (result.client) {
+        this.updateSessionClient(sideQuestionId, result.client);
+      }
       if (result.mode !== turn.mode) {
         this.updateTurn(
           requestId,
           (current) => ({ ...current, mode: result.mode }),
           'askSideQuestion/mode',
         );
+      }
+      if (session.deviceId) {
+        this.startRemotePolling({
+          client: result.client ?? session.deviceClient,
+          deviceId: session.deviceId,
+          requestId,
+        });
       }
     } catch (error) {
       this.handleError({
@@ -233,12 +364,21 @@ export class SideQuestionActionImpl {
     const streamingTurn = [...session.turns].reverse().find((t) => t.status === 'streaming');
     if (!streamingTurn) return;
 
+    this.#remotePollAborts.get(streamingTurn.requestId)?.abort();
+    this.#remotePollAborts.delete(streamingTurn.requestId);
+
     this.updateTurn(
       streamingTurn.requestId,
       (turn) => ({ ...turn, status: 'cancelled' }),
       'cancelTurn',
     );
-    await heterogeneousAgentService.cancelSideQuestion(streamingTurn.requestId).catch(() => {});
+    await sideQuestionService
+      .cancelSideQuestion({
+        client: session.deviceClient,
+        deviceId: session.deviceId,
+        requestId: streamingTurn.requestId,
+      })
+      .catch(() => {});
   }
 
   handleEvent({ event, requestId }: HeteroSideQuestionEventPayload): void {
@@ -306,7 +446,15 @@ export class SideQuestionActionImpl {
 
     const streamingTurn = targetSession.turns.find((t) => t.status === 'streaming');
     if (streamingTurn) {
-      void heterogeneousAgentService.cancelSideQuestion(streamingTurn.requestId).catch(() => {});
+      this.#remotePollAborts.get(streamingTurn.requestId)?.abort();
+      this.#remotePollAborts.delete(streamingTurn.requestId);
+      void sideQuestionService
+        .cancelSideQuestion({
+          client: targetSession.deviceClient,
+          deviceId: targetSession.deviceId,
+          requestId: streamingTurn.requestId,
+        })
+        .catch(() => {});
     }
 
     const nextSessions = { ...state.sessions };
@@ -321,6 +469,8 @@ export class SideQuestionActionImpl {
   }
 
   reset(): void {
+    for (const controller of this.#remotePollAborts.values()) controller.abort();
+    this.#remotePollAborts.clear();
     for (const unsub of this.#unsubscribers) unsub();
     this.#unsubscribers = [];
     this.#subscribed = false;

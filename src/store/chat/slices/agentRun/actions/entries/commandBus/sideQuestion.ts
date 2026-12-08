@@ -101,11 +101,18 @@ export const executeBtwSideQuestion = async ({
     workspaceScoped,
   });
   const localDeviceId = getElectronStoreState().gatewayDeviceInfo?.deviceId;
-  const targetsRemoteDevice =
-    effectiveTarget === 'device' &&
-    (!agencyConfig?.boundDeviceId || agencyConfig.boundDeviceId !== localDeviceId);
+  const boundDeviceId = agencyConfig?.boundDeviceId;
+  let remoteDeviceId: string | undefined;
 
-  if (!isDesktop || effectiveTarget === 'auto' || targetsRemoteDevice) {
+  if (effectiveTarget === 'device') {
+    if (!boundDeviceId) {
+      toast.warning(t('btw.remoteNotSupported', { ns: 'chat' }));
+      return true;
+    }
+    if (!isDesktop || boundDeviceId !== localDeviceId) {
+      remoteDeviceId = boundDeviceId;
+    }
+  } else if (effectiveTarget !== 'local' || !isDesktop) {
     toast.warning(t('btw.remoteNotSupported', { ns: 'chat' }));
     return true;
   }
@@ -124,7 +131,7 @@ export const executeBtwSideQuestion = async ({
   const workingDirectory =
     resolveAgentWorkingDirectory({
       agencyConfig,
-      currentDeviceId: localDeviceId ?? undefined,
+      currentDeviceId: remoteDeviceId ?? localDeviceId ?? undefined,
       legacyAgentWorkingDirectory: getAgentStoreState().localAgentWorkingDirectoryMap[agentId],
       topicWorkingDirectory: topic?.metadata?.workingDirectory,
       topicWorkingDirectoryConfig: topic?.metadata?.workingDirectoryConfig,
@@ -156,6 +163,7 @@ export const executeBtwSideQuestion = async ({
     args: buildHeteroSpawnArgs(normalized),
     command: resolveHeterogeneousAgentCommand(normalized.type, normalized.command),
     cwd: workingDirectory,
+    deviceId: remoteDeviceId,
     env: normalized.env,
     history,
     isMainRunning,

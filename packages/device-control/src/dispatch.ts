@@ -44,8 +44,11 @@ import type {
 } from '@lobechat/local-file-shell/types';
 import {
   AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCancelSideQuestionParams,
   type DeviceCliRestartParams,
   type DeviceFileExportParams,
+  type DevicePollSideQuestionParams,
+  type DeviceStartSideQuestionParams,
 } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
@@ -179,6 +182,10 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Remote /btw side questions (cursor-buffered polling).
+  'startSideQuestion',
+  'pollSideQuestion',
+  'cancelSideQuestion',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -222,6 +229,9 @@ export const TRASH_UNSUPPORTED_MESSAGE = 'This device does not support moving fi
  * rather than left waiting for a session.
  */
 export const TERMINAL_UNSUPPORTED_MESSAGE = 'This device client does not support a terminal';
+
+export const SIDE_QUESTION_UNSUPPORTED_MESSAGE =
+  'This device client does not support remote side questions';
 
 /** File-mutation params carry the approved workspace root they must stay inside. */
 type WorkspaceScoped<T> = T & { workspaceRoot?: string };
@@ -683,6 +693,21 @@ export const executeDeviceRpc = async (
     case 'closeTerminal': {
       if (!deps.closeTerminal) throw new Error(TERMINAL_UNSUPPORTED_MESSAGE);
       return deps.closeTerminal(params as CloseTerminalParams);
+    }
+
+    case 'startSideQuestion': {
+      if (!deps.startSideQuestion) throw new Error(SIDE_QUESTION_UNSUPPORTED_MESSAGE);
+      return deps.startSideQuestion(params as DeviceStartSideQuestionParams);
+    }
+
+    case 'pollSideQuestion': {
+      if (!deps.pollSideQuestion) throw new Error(SIDE_QUESTION_UNSUPPORTED_MESSAGE);
+      return deps.pollSideQuestion(params as DevicePollSideQuestionParams);
+    }
+
+    case 'cancelSideQuestion': {
+      if (!deps.cancelSideQuestion) throw new Error(SIDE_QUESTION_UNSUPPORTED_MESSAGE);
+      return deps.cancelSideQuestion(params as DeviceCancelSideQuestionParams);
     }
 
     case 'getCliUpdateState': {
