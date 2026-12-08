@@ -288,7 +288,32 @@ describe('listProjectSkills', () => {
     expect(approveProjectRoot).toHaveBeenCalledWith(path.join(pluginDir, 'skills', 'audit'));
 
     const codexResult = await listProjectSkills({ agentType: 'codex', scope: repo });
-    expect(codexResult.skills.map((item) => item.name)).toEqual(['my-plugin:review']);
+    expect(codexResult.skills).toEqual([]);
+  });
+
+  it('isolates shared skill scan sources per agentType', async () => {
+    const repo = path.join(base, 'repo');
+    await mkdir(path.join(repo, '.git'), { recursive: true });
+    await writeSkill(path.join(repo, '.claude', 'skills'), 'cc-project');
+    await writeSkill(path.join(home, '.claude', 'skills'), 'cc-device');
+    await writeSkill(path.join(repo, '.codex', 'skills'), 'codex-project');
+    await writeSkill(path.join(home, '.codex', 'skills'), 'codex-device');
+    await writeSkill(path.join(repo, '.agents', 'skills'), 'shared-project');
+    await writeSkill(path.join(home, '.agents', 'skills'), 'shared-device');
+
+    const claudeResult = await listProjectSkills({ agentType: 'claude-code', scope: repo });
+    expect(claudeResult.skills.map((s) => s.name)).toEqual(['cc-device', 'cc-project']);
+
+    const codexResult = await listProjectSkills({ agentType: 'codex', scope: repo });
+    expect(codexResult.skills.map((s) => s.name)).toEqual([
+      'codex-device',
+      'codex-project',
+      'shared-device',
+      'shared-project',
+    ]);
+
+    const agyResult = await listProjectSkills({ agentType: 'antigravity', scope: repo });
+    expect(agyResult.skills.map((s) => s.name)).toEqual(['shared-device', 'shared-project']);
   });
 
   it('preserves manual-only declarations without hiding project or device skills', async () => {

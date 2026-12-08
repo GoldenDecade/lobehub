@@ -387,6 +387,8 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
       : undefined;
   const pendingInput = buildAgentInput(options.agentType, lobeHubCli.prompt, {
     ...options.inputOptions,
+    codexHome: options.inputOptions?.codexHome ?? options.env?.CODEX_HOME,
+    cwd: options.inputOptions?.cwd ?? cwd,
     signal: options.signal ?? options.inputOptions?.signal,
   });
   // Claude Code reads images inline from its stream-json stdin, so its argv

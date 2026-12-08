@@ -190,7 +190,7 @@ describe('Codex profile', () => {
 
   it('seeds from CODEX_HOME when the user set one', async () => {
     const userHome = path.join(home, 'codex-home');
-    await mkdir(userHome, { recursive: true });
+    await mkdir(path.join(userHome, 'plugins', 'cache', 'official'), { recursive: true });
     await writeFile(path.join(userHome, 'config.toml'), 'model = "o3"\n');
     await writeFile(path.join(userHome, 'AGENTS.md'), '# codex');
 
@@ -198,6 +198,9 @@ describe('Codex profile', () => {
 
     expect(await readFile(path.join(managed, 'config.toml'), 'utf8')).toContain('model = "o3"');
     expect(await readFile(path.join(managed, 'AGENTS.md'), 'utf8')).toBe('# codex');
+    expect((await lstat(path.join(managed, 'plugins'))).isSymbolicLink()).toBe(
+      process.platform !== 'win32',
+    );
   });
 });
 

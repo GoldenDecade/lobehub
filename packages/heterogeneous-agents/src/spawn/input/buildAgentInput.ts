@@ -13,6 +13,8 @@ import type { NormalizedImage, NormalizeImageOptions } from './normalizeImage';
 import { materializeImageToPath, normalizeImage } from './normalizeImage';
 
 export interface BuildAgentInputOptions extends NormalizeImageOptions {
+  /** Optional `CODEX_HOME` override used to resolve Codex skill paths. */
+  codexHome?: string;
   /** Optional working directory used to resolve Codex skill paths for leading `/skill` chips. */
   cwd?: string;
   /**
@@ -124,7 +126,8 @@ const buildCodexInput = async (
   options: BuildAgentInputOptions,
 ): Promise<AgentInputPlan> => {
   const rewritten = rewritePromptBlocksForAgent(blocks, 'codex', {
-    isCodexSkill: (name) => Boolean(resolveCodexSkillPath(name, { cwd: options.cwd })),
+    isCodexSkill: (name) =>
+      Boolean(resolveCodexSkillPath(name, { codexHome: options.codexHome, cwd: options.cwd })),
   });
   const text = collectText(rewritten);
   const imagePaths = await resolvePathInputImagePaths(rewritten, options);

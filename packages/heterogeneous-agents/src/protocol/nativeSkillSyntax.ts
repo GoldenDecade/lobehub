@@ -4,7 +4,7 @@ import type { AgentContentBlock } from './types';
 const SKILL_TAG_REGEX = /<(?:skill|projectskill)\b([^>]*?)\/>/gi;
 const NAME_ATTR_REGEX = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const VALID_SKILL_NAME = /^[\w.-]+(?::[\w.-]+)?$/;
-const LEADING_SLASH_TOKEN = /^(\s*)\/([\w.-]+)(?=$|\s)/;
+const CODEX_SLASH_SKILL_TOKEN = /(^|\s)\/([\w.-]+)(?=$|\s|[.,!?;:，。！？；：])/g;
 
 export interface RewrittenSkillReference {
   name: string;
@@ -55,14 +55,15 @@ export const rewriteHeteroSkillTags = (
 
   let rewritten = text;
   if (agentType === 'codex' && options.isCodexSkill) {
-    const match = LEADING_SLASH_TOKEN.exec(rewritten);
-    if (match) {
-      const name = match[2];
-      if (options.isCodexSkill(name)) {
+    const isCodexSkill = options.isCodexSkill;
+    rewritten = rewritten.replaceAll(
+      CODEX_SLASH_SKILL_TOKEN,
+      (fullMatch, prefixWs: string, name: string) => {
+        if (!isCodexSkill(name)) return fullMatch;
         pushSkill(name);
-        rewritten = `${match[1]}$${name}${rewritten.slice(match[0].length)}`;
-      }
-    }
+        return `${prefixWs}$${name}`;
+      },
+    );
   }
 
   rewritten = rewritten.replaceAll(SKILL_TAG_REGEX, (fullMatch, attrs: string) => {

@@ -296,6 +296,8 @@ describe('listClaudeCodeSkills', () => {
       '--output-format',
       'stream-json',
       '--verbose',
+      '--setting-sources',
+      '',
     ]);
     expect(spawnOpts.env.CLAUDECODE).toBeUndefined();
     expect(spawnOpts.env.CLAUDE_CODE_ENTRYPOINT).toBeUndefined();

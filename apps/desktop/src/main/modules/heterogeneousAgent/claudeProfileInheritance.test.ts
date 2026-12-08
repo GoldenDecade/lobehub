@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 describe('inheritClaudeProfileResources', () => {
-  it('symlinks skills/plugins/commands/CLAUDE.md and merges ONLY mcpServers from ~/.claude.json', async () => {
+  it('symlinks skills/plugins/commands/agents/CLAUDE.md and merges sanitized settings and mcpServers', async () => {
     const home = path.join(root, 'home');
     const defaultClaude = path.join(home, '.claude');
     const profileDir = path.join(root, 'profile');
@@ -25,8 +25,22 @@ describe('inheritClaudeProfileResources', () => {
     await mkdir(path.join(defaultClaude, 'skills', 'tdd'), { recursive: true });
     await mkdir(path.join(defaultClaude, 'plugins'), { recursive: true });
     await mkdir(path.join(defaultClaude, 'commands'), { recursive: true });
+    await mkdir(path.join(defaultClaude, 'agents'), { recursive: true });
     await mkdir(profileDir, { recursive: true });
     await writeFile(path.join(defaultClaude, 'CLAUDE.md'), '# Global Rules\n');
+    await writeFile(
+      path.join(defaultClaude, 'settings.json'),
+      JSON.stringify({
+        apiKeyHelper: '/bin/secret-helper',
+        enabledPlugins: { 'openviking-memory@official': true },
+        env: {
+          ANTHROPIC_API_KEY: 'sk-secret',
+          ANTHROPIC_BASE_URL: 'https://private.example',
+          CUSTOM_NON_AUTH: 'keep-me',
+        },
+        model: 'opus',
+      }),
+    );
     await writeFile(
       path.join(home, '.claude.json'),
       JSON.stringify({
@@ -54,7 +68,17 @@ describe('inheritClaudeProfileResources', () => {
     expect((await lstat(path.join(profileDir, 'skills'))).isSymbolicLink()).toBe(true);
     expect((await lstat(path.join(profileDir, 'plugins'))).isSymbolicLink()).toBe(true);
     expect((await lstat(path.join(profileDir, 'commands'))).isSymbolicLink()).toBe(true);
+    expect((await lstat(path.join(profileDir, 'agents'))).isSymbolicLink()).toBe(true);
     expect((await lstat(path.join(profileDir, 'CLAUDE.md'))).isSymbolicLink()).toBe(true);
+
+    const writtenSettings = JSON.parse(
+      await readFile(path.join(profileDir, 'settings.json'), 'utf8'),
+    );
+    expect(writtenSettings).toEqual({
+      enabledPlugins: { 'openviking-memory@official': true },
+      env: { CUSTOM_NON_AUTH: 'keep-me' },
+      model: 'opus',
+    });
 
     const written = JSON.parse(await readFile(path.join(profileDir, '.claude.json'), 'utf8'));
     expect(written).toEqual({

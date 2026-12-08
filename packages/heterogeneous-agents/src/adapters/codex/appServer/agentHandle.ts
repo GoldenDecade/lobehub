@@ -80,7 +80,10 @@ export const createCodexAgentHandle = async (
     throw new Error(`Native Codex does not support these arguments: ${unsupported.join(', ')}`);
   }
   // Use the existing input materializer so local/remote attachments have the same semantics.
-  const input = await buildAgentInput('codex', options.prompt);
+  const input = await buildAgentInput('codex', options.prompt, {
+    codexHome: options.env.CODEX_HOME,
+    cwd: options.cwd,
+  });
   const events = createEventQueue();
   // stderr stays a stream because the CLI classifies startup failures from this channel.
   const stderr = new PassThrough();
@@ -170,7 +173,10 @@ export const createCodexAgentHandle = async (
     askUserBridge: options.askUserBridge,
     collaborationMode: options.collaborationMode,
     // Keep the already materialized user input and attachment paths unchanged.
-    input: buildCodexAppServerInput(input, { cwd: options.cwd }),
+    input: buildCodexAppServerInput(input, {
+      codexHome: options.env.CODEX_HOME,
+      cwd: options.cwd,
+    }),
     onRawMessage: (line: string) => options.onRawStdout?.(Buffer.from(line)),
     operationId: options.operationId,
     provenance,
@@ -220,9 +226,12 @@ export const createCodexAgentHandle = async (
     sendUserMessage: async (prompt: AgentPromptInput, sendOptions?: { uuid?: string }) => {
       const started = await Promise.race([turnStarted.then(() => true), exit.then(() => false)]);
       if (!started || runEnded) return false;
-      const plan = await buildAgentInput('codex', prompt, { cwd: options.cwd });
+      const plan = await buildAgentInput('codex', prompt, {
+        codexHome: options.env.CODEX_HOME,
+        cwd: options.cwd,
+      });
       const outcome = await session.steer(
-        buildCodexAppServerInput(plan, { cwd: options.cwd }),
+        buildCodexAppServerInput(plan, { codexHome: options.env.CODEX_HOME, cwd: options.cwd }),
         sendOptions?.uuid ?? randomUUID(),
       );
       return outcome === 'accepted';

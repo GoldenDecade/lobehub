@@ -14,7 +14,7 @@ export interface ResolveCodexSkillInputOptions {
 type CodexSkillUserInput = Extract<UserInput, { type: 'skill' }>;
 
 const MAX_PLUGIN_DEPTH = 4;
-const CODEX_DOLLAR_SKILL_REGEX = /(?:^|\s)\$([\w.-]+)(?=$|\s|[.,!?;:])/g;
+const CODEX_DOLLAR_SKILL_REGEX = /(?:^|\s)\$([\w.-]+)(?=$|\s|[.,!?;:，。！？；：])/g;
 
 const findPluginSkillFile = (dir: string, skillName: string, depth: number): string | undefined => {
   if (depth > MAX_PLUGIN_DEPTH) return undefined;

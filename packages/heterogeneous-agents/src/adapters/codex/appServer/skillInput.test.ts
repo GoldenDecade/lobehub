@@ -44,6 +44,21 @@ describe('extractCodexSkillInputs', () => {
     ]);
   });
 
+  it('extracts mid-line /skill and custom codexHome skills into Codex skill inputs', async () => {
+    const customCodexHome = path.join(root, 'custom-codex');
+    const customSkill = path.join(customCodexHome, 'skills', 'imagegen', 'SKILL.md');
+    await write(customSkill);
+
+    const res = extractCodexSkillInputs('请帮我调用 /imagegen，生成封面', {
+      codexHome: customCodexHome,
+    });
+
+    expect(res).toEqual({
+      skillInputs: [{ name: 'imagegen', path: customSkill, type: 'skill' }],
+      text: '请帮我调用 $imagegen，生成封面',
+    });
+  });
+
   it('ignores ordinary shell env vars like $HOME and $PATH', async () => {
     const home = path.join(root, 'home');
     const res = extractCodexSkillInputs('print $HOME and $PATH', { home });

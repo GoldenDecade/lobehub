@@ -415,7 +415,16 @@ const probeClaudeCodeBuiltinSkills = (
     try {
       child = spawn(
         commandPath,
-        ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+        [
+          '-p',
+          '--input-format',
+          'stream-json',
+          '--output-format',
+          'stream-json',
+          '--verbose',
+          '--setting-sources',
+          '',
+        ],
         {
           env: spawnEnv,
           shell: process.platform === 'win32' && /\.(?:bat|cmd)$/i.test(commandPath),

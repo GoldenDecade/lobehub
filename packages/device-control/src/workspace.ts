@@ -93,9 +93,20 @@ const resolveRepositoryRoot = async (dir: string): Promise<string> => {
   return dirs.at(-1) ?? dir;
 };
 
-const createProjectSkillRoots = (root: string, dirs: string[]): SkillScanRoot[] =>
+const resolveSkillSources = (agentType?: string): readonly ProjectSkillSource[] => {
+  if (agentType === 'claude-code') return ['.claude/skills'];
+  if (agentType === 'codex') return ['.codex/skills', '.agents/skills'];
+  if (agentType === 'antigravity') return ['.agents/skills'];
+  return SKILL_SOURCES;
+};
+
+const createProjectSkillRoots = (
+  root: string,
+  dirs: string[],
+  sources: readonly ProjectSkillSource[] = SKILL_SOURCES,
+): SkillScanRoot[] =>
   dirs.flatMap((dir, index) =>
-    SKILL_SOURCES.map((source) => {
+    sources.map((source) => {
       const sourceRoot = path.join(dir, source);
       return {
         // Skills in the working directory preview against it, as before. A
@@ -109,10 +120,12 @@ const createProjectSkillRoots = (root: string, dirs: string[]): SkillScanRoot[] 
     }),
   );
 
-const createDeviceSkillRoots = (): SkillScanRoot[] => {
+const createDeviceSkillRoots = (
+  sources: readonly ProjectSkillSource[] = SKILL_SOURCES,
+): SkillScanRoot[] => {
   const home = os.homedir();
 
-  return SKILL_SOURCES.map((source) => {
+  return sources.map((source) => {
     const sourceRoot = path.join(home, source);
     return {
       previewRoot: sourceRoot,
@@ -127,10 +140,13 @@ const createDeviceSkillRoots = (): SkillScanRoot[] => {
  * Scan order decides name collisions (first wins): the working directory
  * before its parents, project before device.
  */
-const createSkillRoots = async (root: string): Promise<SkillScanRoot[]> => [
-  ...createProjectSkillRoots(root, await resolveAgentFileDirs(root)),
-  ...createDeviceSkillRoots(),
-];
+const createSkillRoots = async (root: string, agentType?: string): Promise<SkillScanRoot[]> => {
+  const sources = resolveSkillSources(agentType);
+  return [
+    ...createProjectSkillRoots(root, await resolveAgentFileDirs(root), sources),
+    ...createDeviceSkillRoots(sources),
+  ];
+};
 
 interface SkillFrontmatterFields {
   description?: string;
@@ -355,7 +371,7 @@ export const listProjectSkills = async (
   deps: WorkspaceScanDeps = {},
 ): Promise<ListProjectSkillsResult> => {
   const root = params.scope;
-  const skills = await collectSkills(await createSkillRoots(root), {
+  const skills = await collectSkills(await createSkillRoots(root, params.agentType), {
     cliSkills: await listCliSkills(params.agentType, root),
   });
 

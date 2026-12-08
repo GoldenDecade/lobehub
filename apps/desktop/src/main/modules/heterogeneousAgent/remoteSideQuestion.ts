@@ -26,7 +26,7 @@ export const getRemoteSideQuestionDeps = (app: App): SideQuestionDeps => {
       ...buildInheritedSpawnEnv(),
       ...buildProxyEnv(app.storeManager.get('networkProxy')),
     }),
-    prepareClaudeConfigDir: (targetConfigDir) => inheritClaudeProfileResources({ targetConfigDir }),
+    prepareClaudeConfigDir: (targetConfigDir) => inheritClaudeProfileResources(targetConfigDir),
   });
   return createSideQuestionDeps(remoteSideQuestions);
 };

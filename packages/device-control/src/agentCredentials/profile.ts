@@ -43,7 +43,7 @@ const CLAUDE_SETTINGS_AUTH_KEYS = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredent
 
 /** Linked so the run sees the user's live copies. */
 const CLAUDE_LINKED_ENTRIES = ['CLAUDE.md', 'agents', 'commands', 'plugins', 'skills'];
-const CODEX_LINKED_ENTRIES = ['AGENTS.md', 'prompts', 'skills'];
+const CODEX_LINKED_ENTRIES = ['AGENTS.md', 'plugins', 'prompts', 'skills'];
 
 /**
  * Top-level Codex config keys that pick a login method, a credential store,

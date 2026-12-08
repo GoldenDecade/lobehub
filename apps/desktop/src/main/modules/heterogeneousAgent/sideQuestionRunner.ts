@@ -39,8 +39,7 @@ export class SideQuestionRunner {
         ...buildInheritedSpawnEnv(),
         ...buildProxyEnv(deps.getNetworkProxy()),
       }),
-      prepareClaudeConfigDir: (targetConfigDir) =>
-        inheritClaudeProfileResources({ targetConfigDir }),
+      prepareClaudeConfigDir: (targetConfigDir) => inheritClaudeProfileResources(targetConfigDir),
       resolveParentAgentSessionId: deps.resolveParentAgentSessionId,
     });
   }

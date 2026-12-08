@@ -170,14 +170,15 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
       });
 
       const makeProjectSkillItem = (skill: ProjectSkillItem): SlashMenuOption => {
-        // Antigravity and Claude Code expand any `/name` skill natively (even
-        // shared `.agents/skills` / `.claude/skills` entries), so sending them
-        // as `cliSkill` serializes `/name` directly instead of `<skill>` tags
-        // and avoids populating `selectedSkillIds` (which blocks steering).
+        // Antigravity, Claude Code, and Codex expand native skill invocations
+        // (slash `/name` or rewritten `$name` + skill input), so sending them
+        // as `cliSkill` avoids `<skill>` tags and avoids populating
+        // `selectedSkillIds` (which blocks live steering).
         const category =
           isCliSlashSkillSource(skill.source) ||
           cliAgentType === 'antigravity' ||
-          cliAgentType === 'claude-code'
+          cliAgentType === 'claude-code' ||
+          cliAgentType === 'codex'
             ? 'cliSkill'
             : 'projectSkill';
         return {

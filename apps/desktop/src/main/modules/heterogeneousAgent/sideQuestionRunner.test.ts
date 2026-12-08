@@ -176,6 +176,7 @@ describe('SideQuestionRunner', () => {
           {
             data: { message: 'Session locked' },
             operationId: 'req-cc-1',
+            stepIndex: 0,
             timestamp: Date.now(),
             type: 'error',
           },
@@ -189,6 +190,7 @@ describe('SideQuestionRunner', () => {
           {
             data: { chunkType: 'text', content: 'Fallback Claude reply' },
             operationId: 'req-cc-1',
+            stepIndex: 0,
             timestamp: Date.now(),
             type: 'stream_chunk',
           },
@@ -217,7 +219,7 @@ describe('SideQuestionRunner', () => {
 
     await flushMicrotasks();
 
-    expect(inheritClaudeMock).toHaveBeenCalledWith({ targetConfigDir: '/tmp/claude-profile' });
+    expect(inheritClaudeMock).toHaveBeenCalledWith('/tmp/claude-profile');
     expect(spawnAgentMock).toHaveBeenCalledTimes(2);
     expect(spawnAgentMock.mock.calls[0]?.[0]).toMatchObject({
       extraArgs: ['--fork-session'],
@@ -258,6 +260,7 @@ describe('SideQuestionRunner', () => {
         {
           data: { chunkType: 'text', content: 'Fallback Codex reply' },
           operationId: 'req-codex-1',
+          stepIndex: 0,
           timestamp: Date.now(),
           type: 'stream_chunk',
         },

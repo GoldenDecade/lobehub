@@ -22,7 +22,7 @@ describe('rewriteHeteroSkillTags', () => {
     });
   });
 
-  it('rewrites <skill>, <projectSkill>, and matched leading /skill to $name for codex', () => {
+  it('rewrites <skill>, <projectSkill>, and matched leading or mid-line /skill to $name for codex', () => {
     expect(
       rewriteHeteroSkillTags('<skill name="imagegen" label="imagegen" /> draw a cat', 'codex'),
     ).toEqual({
@@ -37,6 +37,19 @@ describe('rewriteHeteroSkillTags', () => {
     ).toEqual({
       skills: [{ name: 'imagegen' }],
       text: '$imagegen draw a cat',
+    });
+
+    expect(
+      rewriteHeteroSkillTags(
+        '请使用 /imagegen，再跑 /tdd。顺便看 https://example.com/imagegen',
+        'codex',
+        {
+          isCodexSkill: (name) => name === 'imagegen' || name === 'tdd',
+        },
+      ),
+    ).toEqual({
+      skills: [{ name: 'imagegen' }, { name: 'tdd' }],
+      text: '请使用 $imagegen，再跑 $tdd。顺便看 https://example.com/imagegen',
     });
   });
 

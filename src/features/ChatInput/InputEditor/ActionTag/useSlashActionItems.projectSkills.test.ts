@@ -167,7 +167,7 @@ describe('useSlashActionItems · project skills', () => {
     );
   });
 
-  it('maps shared .agents/skills and ACP commands as cliSkill for antigravity while keeping codex as projectSkill', async () => {
+  it('maps shared .agents/skills and ACP commands as cliSkill for antigravity and codex while keeping non-CLI agents as projectSkill', async () => {
     state.composerTopicId = 'pane-topic';
     state.heterogeneousProvider = { type: 'antigravity' };
     state.projectSkillsResult = {
@@ -212,6 +212,15 @@ describe('useSlashActionItems · project skills', () => {
     const codexItems = await result.current(null);
 
     expect(codexItems.find((item: any) => item.key === 'project-skill-code-review')).toMatchObject({
+      label: 'code-review',
+      metadata: { category: 'cliSkill', type: 'code-review' },
+    });
+
+    state.heterogeneousProvider = { type: 'pi' };
+    rerender();
+    const piItems = await result.current(null);
+
+    expect(piItems.find((item: any) => item.key === 'project-skill-code-review')).toMatchObject({
       label: 'code-review',
       metadata: { category: 'projectSkill', type: 'code-review' },
     });

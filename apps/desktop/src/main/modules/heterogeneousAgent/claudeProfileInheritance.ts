@@ -6,7 +6,25 @@ import { isPlainObject } from 'es-toolkit';
 
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
-const SHARED_READONLY_ENTRIES = ['skills', 'plugins', 'commands', 'CLAUDE.md'] as const;
+const SHARED_READONLY_ENTRIES = ['skills', 'plugins', 'commands', 'agents', 'CLAUDE.md'] as const;
+
+const CLAUDE_SETTINGS_AUTH_KEYS = new Set([
+  'apiKeyHelper',
+  'awsAuthRefresh',
+  'awsCredentialExport',
+]);
+
+const CLAUDE_SETTINGS_AUTH_ENV = new Set([
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_MANTLE',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CONFIG_DIR',
+]);
 
 const pathExists = async (target: string): Promise<boolean> => {
   try {
@@ -93,10 +111,86 @@ export const mergeClaudeProfileMcpServers = async (
   });
 };
 
+const sanitizeClaudeSourceSettings = (source: Record<string, unknown>): Record<string, unknown> => {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (CLAUDE_SETTINGS_AUTH_KEYS.has(key)) continue;
+    if (key === 'env' && isPlainObject(value)) {
+      const cleanedEnv: Record<string, unknown> = {};
+      for (const [envKey, envValue] of Object.entries(value)) {
+        if (!CLAUDE_SETTINGS_AUTH_ENV.has(envKey)) cleanedEnv[envKey] = envValue;
+      }
+      sanitized.env = cleanedEnv;
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+};
+
 /**
- * Preserve the user's existing Claude Code skills, plugins, commands, CLAUDE.md,
- * and `mcpServers` when LobeHub runs Claude Code inside an isolated
- * `CLAUDE_CONFIG_DIR` profile (API binding, server-default, or account routing).
+ * Merge sanitized non-auth settings (such as `enabledPlugins`, `hooks`, and
+ * safe `env` flags) from `~/.claude/settings.json` into an isolated
+ * `CLAUDE_CONFIG_DIR/settings.json`, letting profile keys win on collision.
+ */
+export const mergeClaudeProfileSettings = async (
+  profileDir: string,
+  options: { defaultConfigDir?: string; home?: string } = {},
+): Promise<void> => {
+  const home = options.home ?? homedir();
+  const defaultConfigDir = options.defaultConfigDir ?? path.join(home, '.claude');
+  if (path.resolve(profileDir) === path.resolve(defaultConfigDir)) return;
+
+  const sourceSettings = await readJsonRecord(path.join(defaultConfigDir, 'settings.json'));
+  if (!sourceSettings) return;
+
+  const sanitizedSource = sanitizeClaudeSourceSettings(sourceSettings);
+  const targetPath = path.join(profileDir, 'settings.json');
+  const existingSettings = await readJsonRecord(targetPath);
+
+  const merged: Record<string, unknown> = {
+    ...sanitizedSource,
+    ...existingSettings,
+  };
+
+  if (
+    isPlainObject(sanitizedSource.enabledPlugins) ||
+    isPlainObject(existingSettings?.enabledPlugins)
+  ) {
+    merged.enabledPlugins = {
+      ...(isPlainObject(sanitizedSource.enabledPlugins)
+        ? (sanitizedSource.enabledPlugins as Record<string, unknown>)
+        : {}),
+      ...(isPlainObject(existingSettings?.enabledPlugins)
+        ? (existingSettings.enabledPlugins as Record<string, unknown>)
+        : {}),
+    };
+  }
+
+  if (isPlainObject(sanitizedSource.env) || isPlainObject(existingSettings?.env)) {
+    merged.env = {
+      ...(isPlainObject(sanitizedSource.env)
+        ? (sanitizedSource.env as Record<string, unknown>)
+        : {}),
+      ...(isPlainObject(existingSettings?.env)
+        ? (existingSettings.env as Record<string, unknown>)
+        : {}),
+    };
+  }
+
+  if (existingSettings && JSON.stringify(merged) === JSON.stringify(existingSettings)) return;
+
+  await writeFile(targetPath, `${JSON.stringify(merged, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: FILE_MODE,
+  });
+};
+
+/**
+ * Preserve the user's existing Claude Code skills, plugins, commands, agents,
+ * CLAUDE.md, sanitized settings, and `mcpServers` when LobeHub runs Claude Code
+ * inside an isolated `CLAUDE_CONFIG_DIR` profile (API binding, server-default,
+ * or account routing).
  */
 export const inheritClaudeProfileResources = async (
   profileDir: string,
@@ -119,6 +213,7 @@ export const inheritClaudeProfileResources = async (
     }
   }
 
+  await mergeClaudeProfileSettings(profileDir, { defaultConfigDir, home }).catch(() => {});
   await mergeClaudeProfileMcpServers(profileDir, { defaultConfigDir, home }).catch(() => {});
 };
 
