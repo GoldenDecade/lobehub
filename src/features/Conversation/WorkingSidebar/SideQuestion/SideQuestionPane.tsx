@@ -4,14 +4,17 @@ import { Button, Flexbox, Icon, Markdown, Tag, Text, TextArea } from '@lobehub/u
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   EyeIcon,
   Loader2Icon,
   SendIcon,
   SquareIcon,
+  WrenchIcon,
+  XCircleIcon,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -68,11 +71,26 @@ const styles = stylex.create({
     paddingBlock: 14,
     paddingInline: 14,
   },
+  toolRow: {
+    color: cssVar.colorTextSecondary,
+    fontSize: 12,
+  },
 });
 
 const TurnItem = memo<{ turn: SideQuestionTurn }>(({ turn }) => {
   const { t } = useTranslation('chat');
-  const [showReasoning, setShowReasoning] = useState(false);
+  const [userToggledReasoning, setUserToggledReasoning] = useState<boolean | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (turn.status !== 'streaming') return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [turn.createdAt, turn.status]);
+
+  const isReasoningOpen = userToggledReasoning ?? (turn.status === 'streaming' && !turn.answer);
+  const elapsedSec = Math.max(0, Math.floor((now - turn.createdAt) / 1000));
 
   return (
     <Flexbox gap={10}>
@@ -86,13 +104,42 @@ const TurnItem = memo<{ turn: SideQuestionTurn }>(({ turn }) => {
             horizontal
             align="center"
             gap={4}
-            onClick={() => setShowReasoning((v) => !v)}
+            onClick={() => setUserToggledReasoning(!isReasoningOpen)}
             {...stylex.props(styles.reasoningToggle)}
           >
-            <Icon icon={showReasoning ? ChevronDownIcon : ChevronRightIcon} size={13} />
+            <Icon icon={isReasoningOpen ? ChevronDownIcon : ChevronRightIcon} />
             <span>{t('btw.reasoning')}</span>
           </Flexbox>
-          {showReasoning && <div {...stylex.props(styles.reasoningBox)}>{turn.reasoning}</div>}
+          {isReasoningOpen && <div {...stylex.props(styles.reasoningBox)}>{turn.reasoning}</div>}
+        </Flexbox>
+      )}
+
+      {turn.tools && turn.tools.length > 0 && (
+        <Flexbox gap={4}>
+          {turn.tools.map((tool) => (
+            <Flexbox
+              horizontal
+              align="center"
+              gap={6}
+              key={tool.id}
+              {...stylex.props(styles.toolRow)}
+            >
+              {tool.status === 'running' ? (
+                <Icon spin icon={Loader2Icon} />
+              ) : tool.status === 'error' ? (
+                <Icon icon={XCircleIcon} />
+              ) : (
+                <Icon icon={CheckIcon} />
+              )}
+              <Icon icon={WrenchIcon} />
+              <span>{tool.apiName}</span>
+              {tool.summary && (
+                <Text ellipsis fontSize={12} type="secondary">
+                  {tool.summary}
+                </Text>
+              )}
+            </Flexbox>
+          ))}
         </Flexbox>
       )}
 
@@ -100,8 +147,10 @@ const TurnItem = memo<{ turn: SideQuestionTurn }>(({ turn }) => {
 
       {turn.status === 'streaming' && (
         <Flexbox horizontal align="center" gap={6}>
-          <Icon spin icon={Loader2Icon} size={14} />
-          <Text type="secondary">{t('btw.thinking')}</Text>
+          <Icon spin icon={Loader2Icon} />
+          <Text type="secondary">
+            {elapsedSec > 0 ? `${t('btw.thinking')} (${elapsedSec}s)` : t('btw.thinking')}
+          </Text>
         </Flexbox>
       )}
 
@@ -164,7 +213,7 @@ export const SideQuestionPane = memo<{ sideQuestionId: string }>(({ sideQuestion
         {...stylex.props(styles.header)}
       >
         <Flexbox horizontal align="center" gap={6}>
-          <Tag color="blue" icon={<Icon icon={EyeIcon} size={12} />}>
+          <Tag color="blue" icon={<Icon icon={EyeIcon} />}>
             {t('btw.readOnly')}
           </Tag>
           <Tag color={latestTurn?.mode === 'fork' ? 'green' : 'default'}>{modeLabel}</Tag>
@@ -198,7 +247,7 @@ export const SideQuestionPane = memo<{ sideQuestionId: string }>(({ sideQuestion
           {isStreaming ? (
             <Button
               danger
-              icon={<Icon icon={SquareIcon} size={13} />}
+              icon={<Icon icon={SquareIcon} />}
               size="small"
               onClick={() => void sideQuestionActions.cancelTurn(sideQuestionId)}
             >
@@ -207,7 +256,7 @@ export const SideQuestionPane = memo<{ sideQuestionId: string }>(({ sideQuestion
           ) : (
             <Button
               disabled={!draft.trim()}
-              icon={<Icon icon={SendIcon} size={13} />}
+              icon={<Icon icon={SendIcon} />}
               size="small"
               type="primary"
               onClick={() => void handleSubmit()}

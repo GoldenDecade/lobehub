@@ -7,6 +7,13 @@ import type { DeviceClient } from '@lobechat/types';
 
 export type SideQuestionTurnStatus = 'cancelled' | 'done' | 'error' | 'streaming';
 
+export interface SideQuestionToolActivity {
+  apiName: string;
+  id: string;
+  status: 'done' | 'error' | 'running';
+  summary?: string;
+}
+
 export interface SideQuestionTurn {
   answer: string;
   createdAt: number;
@@ -17,6 +24,7 @@ export interface SideQuestionTurn {
   reasoning: string;
   requestId: string;
   status: SideQuestionTurnStatus;
+  tools?: SideQuestionToolActivity[];
 }
 
 export interface SideQuestionSession {

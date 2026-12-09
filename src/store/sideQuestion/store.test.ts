@@ -59,7 +59,7 @@ describe('sideQuestion store', () => {
     const reqId = initialSession!.turns[0]!.requestId;
     sideQuestionActions.handleEvent({
       event: {
-        data: { chunkType: 'reasoning', content: 'Thinking...' },
+        data: { chunkType: 'reasoning', reasoning: 'Thinking...' },
         operationId: reqId,
         timestamp: 1,
         type: 'stream_chunk',
@@ -68,9 +68,47 @@ describe('sideQuestion store', () => {
     });
     sideQuestionActions.handleEvent({
       event: {
-        data: { chunkType: 'text', content: 'Because vitest config uses CJS loader.' },
+        data: {
+          chunkType: 'reasoning',
+          reasoning: 'Thinking deeper about ACP events.',
+          snapshotMode: 'replace',
+        },
         operationId: reqId,
         timestamp: 2,
+        type: 'stream_chunk',
+      },
+      requestId: reqId,
+    });
+    sideQuestionActions.handleEvent({
+      event: {
+        data: {
+          toolCallId: 'tool-1',
+          toolCalling: {
+            apiName: 'read_file',
+            arguments: JSON.stringify({ Path: '/Users/dev/project/.gitmodules' }),
+            id: 'tool-1',
+          },
+        },
+        operationId: reqId,
+        timestamp: 3,
+        type: 'tool_start',
+      },
+      requestId: reqId,
+    });
+    sideQuestionActions.handleEvent({
+      event: {
+        data: { isSuccess: true, toolCallId: 'tool-1' },
+        operationId: reqId,
+        timestamp: 4,
+        type: 'tool_end',
+      },
+      requestId: reqId,
+    });
+    sideQuestionActions.handleEvent({
+      event: {
+        data: { chunkType: 'text', content: 'Because vitest config uses CJS loader.' },
+        operationId: reqId,
+        timestamp: 5,
         type: 'stream_chunk',
       },
       requestId: reqId,
@@ -81,8 +119,16 @@ describe('sideQuestion store', () => {
     expect(completed?.turns[0]).toMatchObject({
       answer: 'Because vitest config uses CJS loader.',
       mode: 'fallback',
-      reasoning: 'Thinking...',
+      reasoning: 'Thinking deeper about ACP events.',
       status: 'done',
+      tools: [
+        {
+          apiName: 'read_file',
+          id: 'tool-1',
+          status: 'done',
+          summary: '/Users/dev/project/.gitmodules',
+        },
+      ],
     });
     expect(sideQuestionSelectors.isSessionStreaming(id)(useSideQuestionStore.getState())).toBe(
       false,

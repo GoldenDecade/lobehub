@@ -79,11 +79,15 @@ interface ActiveRun {
 
 const isMeaningfulOutputEvent = (event: AgentStreamEvent): boolean => {
   if (event.type === 'stream_chunk') {
-    const data = event.data as { chunkType?: string; content?: string } | undefined;
-    return (
-      (data?.chunkType === 'text' || data?.chunkType === 'reasoning') &&
-      Boolean(data?.content?.trim())
-    );
+    const data = event.data as
+      { chunkType?: string; content?: string; reasoning?: string } | undefined;
+    if (data?.chunkType === 'reasoning') {
+      return Boolean((data.reasoning ?? data.content)?.trim());
+    }
+    if (data?.chunkType === 'text') {
+      return Boolean(data.content?.trim());
+    }
+    return false;
   }
   return event.type === 'tool_start' || event.type === 'tool_result';
 };

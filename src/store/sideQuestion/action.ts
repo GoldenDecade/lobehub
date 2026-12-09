@@ -19,6 +19,7 @@ import {
   initialState,
   type SideQuestionSession,
   type SideQuestionState,
+  type SideQuestionToolActivity,
   type SideQuestionTurn,
 } from './initialState';
 import { useSideQuestionStore } from './store';
@@ -51,8 +52,71 @@ const buildSessionTitle = (question: string): string => {
 
 const readErrorDataMessage = (eventData: unknown): string | undefined => {
   if (!eventData || typeof eventData !== 'object') return undefined;
-  const message = (eventData as { message?: unknown }).message;
-  return typeof message === 'string' && message.trim() ? message.trim() : undefined;
+  const record = eventData as { detail?: unknown; message?: unknown; title?: unknown };
+  for (const candidate of [record.message, record.detail, record.title]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return undefined;
+};
+
+const applyTextSnapshot = (
+  current: string,
+  chunk: string,
+  snapshotMode?: 'replace' | 'splice',
+  snapshotOffset?: number,
+): string => {
+  if (snapshotMode === 'replace') return chunk;
+  if (
+    snapshotMode === 'splice' &&
+    typeof snapshotOffset === 'number' &&
+    Number.isFinite(snapshotOffset) &&
+    snapshotOffset >= 0
+  ) {
+    return current.slice(0, snapshotOffset) + chunk;
+  }
+  return current + chunk;
+};
+
+const truncateSummary = (value: string, max = 48): string =>
+  value.length > max ? `${value.slice(0, max - 1)}…` : value;
+
+const summarizeToolArguments = (rawArgs: unknown): string | undefined => {
+  let parsed: Record<string, unknown> | undefined;
+  if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim();
+    if (!trimmed) return undefined;
+    try {
+      const value = JSON.parse(trimmed) as unknown;
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        parsed = value as Record<string, unknown>;
+      }
+    } catch {
+      return truncateSummary(trimmed);
+    }
+  } else if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+    parsed = rawArgs as Record<string, unknown>;
+  }
+  if (!parsed) return undefined;
+
+  for (const key of ['Path', 'path', 'file_path', 'TargetFile', 'DirectoryPath']) {
+    const value = parsed[key];
+    if (typeof value === 'string' && value.trim()) {
+      const clean = value.trim();
+      if (clean.length <= 48) return clean;
+      const parts = clean.split(/[\\/]/).filter(Boolean);
+      const tail = parts.slice(-2).join('/');
+      return truncateSummary(tail || clean);
+    }
+  }
+
+  for (const key of ['CommandLine', 'command', 'query', 'pattern']) {
+    const value = parsed[key];
+    if (typeof value === 'string' && value.trim()) {
+      return truncateSummary(value.trim());
+    }
+  }
+
+  return undefined;
 };
 
 const sleepWithSignal = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -383,23 +447,103 @@ export class SideQuestionActionImpl {
 
   handleEvent({ event, requestId }: HeteroSideQuestionEventPayload): void {
     if (event.type === 'stream_chunk') {
-      const data = event.data as { chunkType?: string; content?: string } | undefined;
-      const content = typeof data?.content === 'string' ? data.content : '';
-      if (!content) return;
+      const data = event.data as
+        | {
+            chunkType?: string;
+            content?: string;
+            reasoning?: string;
+            snapshotMode?: 'replace' | 'splice';
+            snapshotOffset?: number;
+          }
+        | undefined;
 
       if (data?.chunkType === 'reasoning') {
+        const chunk =
+          typeof data.reasoning === 'string'
+            ? data.reasoning
+            : typeof data.content === 'string'
+              ? data.content
+              : '';
+        if (!chunk) return;
         this.updateTurn(
           requestId,
-          (turn) => ({ ...turn, reasoning: turn.reasoning + content }),
+          (turn) => ({
+            ...turn,
+            reasoning: applyTextSnapshot(
+              turn.reasoning,
+              chunk,
+              data.snapshotMode,
+              data.snapshotOffset,
+            ),
+          }),
           'handleEvent/reasoning',
         );
       } else if (data?.chunkType === 'text') {
+        const chunk = typeof data.content === 'string' ? data.content : '';
+        if (!chunk) return;
         this.updateTurn(
           requestId,
-          (turn) => ({ ...turn, answer: turn.answer + content }),
+          (turn) => ({
+            ...turn,
+            answer: applyTextSnapshot(turn.answer, chunk, data.snapshotMode, data.snapshotOffset),
+          }),
           'handleEvent/text',
         );
       }
+      return;
+    }
+
+    if (event.type === 'tool_start') {
+      const data = event.data as
+        | {
+            toolCallId?: string;
+            toolCalling?: { apiName?: string; arguments?: unknown; id?: string };
+          }
+        | undefined;
+      const toolId = data?.toolCallId || data?.toolCalling?.id;
+      const apiName = data?.toolCalling?.apiName?.trim();
+      if (!toolId || !apiName) return;
+
+      const summary = summarizeToolArguments(data?.toolCalling?.arguments);
+      const nextTool: SideQuestionToolActivity = {
+        apiName,
+        id: toolId,
+        status: 'running',
+        ...(summary ? { summary } : {}),
+      };
+      this.updateTurn(
+        requestId,
+        (turn) => {
+          const existing = turn.tools ?? [];
+          const hasEntry = existing.some((item) => item.id === toolId);
+          return {
+            ...turn,
+            tools: hasEntry
+              ? existing.map((item) => (item.id === toolId ? { ...item, ...nextTool } : item))
+              : [...existing, nextTool],
+          };
+        },
+        'handleEvent/toolStart',
+      );
+      return;
+    }
+
+    if (event.type === 'tool_end') {
+      const data = event.data as { isSuccess?: boolean; toolCallId?: string } | undefined;
+      const toolId = data?.toolCallId;
+      if (!toolId) return;
+      const nextStatus: SideQuestionToolActivity['status'] =
+        data?.isSuccess === false ? 'error' : 'done';
+      this.updateTurn(
+        requestId,
+        (turn) => ({
+          ...turn,
+          tools: (turn.tools ?? []).map((item) =>
+            item.id === toolId ? { ...item, status: nextStatus } : item,
+          ),
+        }),
+        'handleEvent/toolEnd',
+      );
       return;
     }
 

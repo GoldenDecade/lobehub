@@ -1,5 +1,6 @@
 import type { AskHeteroSideQuestionParams } from '@lobechat/electron-client-ipc';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
+import { BrowserWindow } from 'electron';
 
 import type { ClaudeCodeAccountProfiles } from '@/modules/heterogeneousAgent/claudeCodeAccounts';
 import type { RemoteServerAuth } from '@/modules/heterogeneousAgent/fileStorePort';
@@ -100,8 +101,13 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
       .then(
         ({ SideQuestionRunner: Runner }) =>
           new Runner({
-            broadcast: (channel, payload) =>
-              this.app.browserManager.broadcastToAllWindows(channel, payload as any),
+            broadcast: (channel, payload) => {
+              for (const win of BrowserWindow.getAllWindows()) {
+                if (!win.isDestroyed()) {
+                  win.webContents.send(channel, payload);
+                }
+              }
+            },
             getNetworkProxy: () => this.app.storeManager.get('networkProxy'),
             resolveParentAgentSessionId: async (sessionId) =>
               (await this.getImplementation())
