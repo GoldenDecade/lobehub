@@ -610,6 +610,14 @@ export default {
   'permission.page.transferDesc':
     'Hand this agent to another workspace member. It moves to them once they accept.',
   'permission.page.transferLabel': 'Transfer ownership',
+  'permission.page.copyScopeDesc':
+    'Make a copy of this agent in another workspace or your personal account. The original stays here.',
+  'permission.page.copyScopeLabel': 'Copy to another space',
+  'permission.page.moveScopeDesc':
+    'Move this agent, with its topics, messages and files, to another workspace or your personal account.',
+  'permission.page.moveScopeLabel': 'Move to another space',
+  'permission.page.moveScopePublicOwnerOnlyDesc':
+    "Moving a workspace-shared agent takes every member's conversations with it, so only the workspace owner can do it. Make it private first to move it yourself.",
   'permission.page.usableWhenShared': 'Can use when shared',
   'permission.page.viewableWhenShared': 'Can view when shared',
   'permission.page.visibilityBuiltinDesc':
@@ -4526,6 +4534,16 @@ When I am ___, I need ___
   'workspace.onboarding.flow.invite.send_one': 'Invite {{count}} member',
   'workspace.onboarding.flow.invite.send_other': 'Invite {{count}} members',
   'workspace.onboarding.flow.invite.skip': 'Skip for now, invite later',
+  'workspace.onboarding.plan.title': 'Choose a plan for your team',
+  'workspace.onboarding.plan.desc':
+    'Free is enough to get started. Upgrade now, or any time in billing settings.',
+  'workspace.onboarding.plan.hint': 'You can change your plan later in Settings → Billing.',
+  'workspace.onboarding.plan.viewDetails': 'Plan details',
+  'workspace.onboarding.plan.continueFree': 'Continue with Free',
+  'workspace.onboarding.plan.processing.title': 'Confirming your payment…',
+  'workspace.onboarding.plan.processing.desc': 'This usually takes a few seconds.',
+  'workspace.onboarding.plan.success.title': 'Your team is upgraded',
+  'workspace.onboarding.plan.success.desc': 'The new plan is active. Let’s finish setting up.',
   'workspace.onboarding.flow.invite.invalidEmails': 'Invalid email address: {{emails}}',
   'workspace.onboarding.flow.starterTasks.title': "Your team's first tasks",
   'workspace.onboarding.flow.starterTasks.description':
