@@ -94,7 +94,12 @@ const CODEX_MAX_REASONING_EFFORT_LEVELS = [
   'max',
 ] as const satisfies readonly CodexReasoningEffort[];
 
-const CODEX_ULTRA_REASONING_MODELS = ['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra'] as const;
+const CODEX_ULTRA_REASONING_MODELS = [
+  'gpt-6.3-astra',
+  'gpt-5.6',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+] as const;
 const CODEX_MAX_REASONING_MODELS = ['gpt-6-astra', 'gpt-5.6-luna'] as const;
 
 /**

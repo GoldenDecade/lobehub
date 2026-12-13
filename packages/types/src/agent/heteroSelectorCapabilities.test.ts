@@ -62,6 +62,22 @@ describe('selector availability', () => {
     expect(isCodexServerDefaultCustomModel('kimi-k2.6')).toBe(false);
   });
 
+  it.each(['max', 'ultra'] as const)('offers and forwards %s for Codex GPT-6.3 Astra', (effort) => {
+    const model = 'gpt-6.3-astra';
+    const provider = { model, type: 'codex' } as const;
+    const capability = getHeteroSelectorCapability(provider.type);
+
+    expect(capability?.effort?.levels(model)).toContain(effort);
+    const selected = { ...provider, ...applyHeteroSelection(provider, { effort }) };
+    expect(buildHeteroExecArgs(selected)).toEqual(['--model', model, '--effort', effort]);
+    expect(buildHeteroSpawnArgs(selected)).toEqual([
+      '--model',
+      model,
+      '-c',
+      `model_reasoning_effort="${effort}"`,
+    ]);
+  });
+
   it('reports codex effort levels per model', () => {
     const levels = getHeteroSelectorCapability('codex')?.effort?.levels;
 
