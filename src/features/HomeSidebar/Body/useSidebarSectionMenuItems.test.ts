@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GENERATION_IN_MORE_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
 
 const mocks = vi.hoisted(() => ({
@@ -66,8 +68,9 @@ describe('useSidebarSectionMenuItems', () => {
     mocks.recents = [{ id: 'r1' }];
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
+    // Channels are visible by default; Generation shown as if turned back on after moving to More.
     mocks.status = {
-      hiddenSidebarSections: [],
+      hiddenSidebarSections: [GENERATION_IN_MORE_BY_DEFAULT],
       sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
     };
   });
@@ -99,13 +102,13 @@ describe('useSidebarSectionMenuItems', () => {
   });
 
   it('hides the section', () => {
-    mocks.status.hiddenSidebarSections = ['recents'];
+    mocks.status.hiddenSidebarSections = ['recents', GENERATION_IN_MORE_BY_DEFAULT];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
     act(() => hide.onClick!());
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({
-      hiddenSidebarSections: ['recents', 'favorites'],
+      hiddenSidebarSections: ['recents', GENERATION_IN_MORE_BY_DEFAULT, 'favorites'],
     });
   });
 

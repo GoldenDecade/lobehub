@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GENERATION_IN_MORE_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+
 import Body from './index';
 
 interface MockGlobalState {
@@ -124,6 +126,13 @@ vi.mock('./Agent', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
 }));
 
+vi.mock('./MoreNavItem', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  default: ({ items }: { items: MockNavItem[] }) => (
+    <div data-testid="sidebar-more">{items.map((item) => item.title).join(',')}</div>
+  ),
+}));
+
 vi.mock('./CustomizeSidebarModal', () => ({
   openCustomizeSidebarModal: vi.fn(),
 }));
@@ -141,7 +150,8 @@ beforeEach(() => {
   };
   mocks.globalState = {
     status: {
-      hiddenSidebarSections: [],
+      // Generation shown: the user turned it back on after the default moved it into More.
+      hiddenSidebarSections: [GENERATION_IN_MORE_BY_DEFAULT],
       sidebarExpandedKeys: ['recents', 'agent'],
       sidebarItems: ['recents', 'agent'],
     },
@@ -198,13 +208,14 @@ describe('Home sidebar body', () => {
 
     const children = Array.from(screen.getByTestId('sidebar-body').children);
     // A saved `__spacer__` no longer pushes the links after it to the bottom.
-    expect(children).toHaveLength(5);
+    expect(children).toHaveLength(6);
     expect(children[0]).toHaveTextContent('Pages');
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[2]).toHaveTextContent('Image');
     expect(children[3]).toHaveTextContent('Tasks');
     expect(children[4]).toHaveTextContent('Resource');
+    expect(children[5]).toHaveAttribute('data-testid', 'sidebar-more');
   });
 
   it('keeps a top item dragged below the sections in its new position', () => {
@@ -223,6 +234,41 @@ describe('Home sidebar body', () => {
     expect(children[0]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[1]).toHaveTextContent('Image');
     expect(children[2]).toHaveTextContent('Tasks');
+    expect(children[3]).toHaveAttribute('data-testid', 'sidebar-more');
+  });
+
+  it('moves hidden nav links into More, placed after the last nav link', () => {
+    mocks.navLayout = {
+      bottomMenuItems: [
+        { key: 'image', title: 'Generation', url: '/image' },
+        { key: 'community', title: 'Marketplace', url: '/community' },
+      ],
+      topNavItems: [{ key: 'tasks', title: 'Tasks', url: '/tasks' }],
+    };
+    mocks.globalState.status.sidebarItems = ['tasks', 'image', 'community', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = ['image', GENERATION_IN_MORE_BY_DEFAULT];
+
+    render(<Body />);
+
+    const children = Array.from(screen.getByTestId('sidebar-body').children);
+
+    expect(children[0]).toHaveTextContent('Tasks');
+    expect(children[1]).toHaveTextContent('Marketplace');
+    expect(children[2]).toHaveAttribute('data-testid', 'sidebar-more');
+    expect(children[2]).toHaveTextContent('Generation');
+    expect(children[3]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
+  });
+
+  it('moves Generation into More for a layout saved before the move', () => {
+    mocks.navLayout.bottomMenuItems = [{ key: 'image', title: 'Generation', url: '/image' }];
+    mocks.globalState.status.sidebarItems = ['image', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [];
+
+    render(<Body />);
+
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation');
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
   });
 
   it('keeps Channels between adjacent sections in the same spacing group with its own accordion', () => {

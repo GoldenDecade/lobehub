@@ -348,6 +348,13 @@ export const channelMessageEditedAt = (
  */
 export interface ChannelMessagePostedFor {
   name: string;
+  /**
+   * The conversation they asked in, whatever its visibility, so the Agent woken by a reply to the
+   * post passes it on there instead of to their direct conversation. Read only by the Agent; never
+   * sent to people's clients. Absent when they asked in their direct conversation with the Agent,
+   * which `userId` already reaches.
+   */
+  origin?: { channelId: string; threadId: string | null };
   /** Where they asked; set only when that Channel is public, so its readers can open it. */
   source?: { channelId: string; title: string; url: string };
   userId: string;
@@ -509,6 +516,24 @@ export type ChannelAgentGrantRevokeReason =
 
 export type ChannelAgentGrantMetadata = Record<string, unknown>;
 
+/**
+ * A Channel member authorizing an Agent's credential request with a private key from their own
+ * vault. The value stays in the grantor's vault and is resolved at run time.
+ * - `once`: only the run(s) answering that card's continue message; never expires.
+ * - `thread`: this Agent in this Thread, woken by any member.
+ * - `channel`: this Agent in this Channel (main timeline and its Threads), woken by any member.
+ * - `agent`: this Agent in any Channel the grantor is an active member of, woken by any member.
+ */
+export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
+export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
+
+/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
+export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
+export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
+
+export type ChannelCredentialGrantRevokeReason =
+  'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
+
 export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
@@ -518,7 +543,7 @@ export interface ChannelContextMessage {
   fileIds?: string[];
   id: string;
   /** Set on an Agent's post made at someone's request (`metadata.postedFor`). */
-  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'userId'>;
+  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'origin' | 'userId'>;
   /** Set on a request that brings another Channel's reply back to the relaying Agent. */
   receipt?: ChannelMessageReceipt;
   replyToId?: string | null;
@@ -839,6 +864,12 @@ export interface ChannelListItem {
    */
   displayTitle: string;
   /**
+   * Server-computed: the caller sits in this workspace group as an external member, a person
+   * from outside the workspace a member brought in. They archive only the Threads they opened.
+   * Absent on older payloads.
+   */
+  external?: boolean;
+  /**
    * The caller hid the conversation from their list; new activity brings it back. Set by the
    * Channel list. Personal: other members never see it.
    */
@@ -1075,6 +1106,12 @@ export type ChannelReplyJob = Pick<
 >;
 
 export interface ChannelPublicThread {
+  /**
+   * The person who opened the Thread; an external member of the Channel may archive only the
+   * Threads they opened. Null for Threads opened before this was recorded; absent in views cached
+   * before that.
+   */
+  createdByUserId?: string | null;
   followerMemberIds: string[];
   id: string;
   /**

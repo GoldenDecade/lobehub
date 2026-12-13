@@ -66,6 +66,24 @@ const readLegacyAction = (el: XmlAttributeSource): SerializedActionTagNode => ({
   version: 1,
 });
 
+// Reloads a credential chip from its LiteXML form only. The inline-tag transform
+// does not read `<credential>`: a credential is attached from the vault menu, not
+// by typing its tag.
+const readCredential = (el: XmlAttributeSource): SerializedActionTagNode => ({
+  actionCategory: 'credential',
+  actionLabel: el.getAttribute('name') || el.getAttribute('key') || '',
+  actionType: (el.getAttribute('key') || '') as ActionTagType,
+  type: ActionTagNode.getType(),
+  version: 1,
+});
+
+const escapeAttribute = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+
 const TAG_READERS: Record<string, (el: XmlAttributeSource) => SerializedActionTagNode> = {
   action: readLegacyAction,
   cliskill: readCliSkill,
@@ -132,6 +150,9 @@ export const resolveActionTagFromMatch = (
  *                the chip serializes back to the prefix it stands for. The
  *                trailing space keeps `/goal ship it` from collapsing into
  *                `/goalship it` when text follows the chip directly.
+ * Credential   → <credential key="..." name="..." /> — a saved vault credential by
+ *                reference. The value never enters the message; the credentials
+ *                tool's system role tells the model how to use the key.
  * Commands     → <action type="..." category="command" label="..." />
  */
 export const writeActionTagMarkdown = (node: {
@@ -149,6 +170,8 @@ export const writeActionTagMarkdown = (node: {
   if (cat === 'skill' || cat === 'agentSkill' || cat === 'projectSkill')
     return `<skill name="${node.actionType}" label="${node.actionLabel}" />`;
   if (cat === 'tool') return `<tool name="${node.actionType}" label="${node.actionLabel}" />`;
+  if (cat === 'credential')
+    return `<credential key="${escapeAttribute(String(node.actionType))}" name="${escapeAttribute(node.actionLabel)}" />`;
 
   return `<action type="${node.actionType}" category="${cat}" label="${node.actionLabel}" />`;
 };
@@ -273,6 +296,9 @@ export class ActionTagPlugin {
         if (cat === 'tool') {
           return ctx.createXmlNode('tool', { label: node.actionLabel, name: node.actionType });
         }
+        if (cat === 'credential') {
+          return ctx.createXmlNode('credential', { key: node.actionType, name: node.actionLabel });
+        }
         if (cat === 'projectSkill' || cat === 'cliSkill') {
           return ctx.createXmlNode(cat, {
             label: node.actionLabel,
@@ -296,6 +322,7 @@ export class ActionTagPlugin {
     xmlService?.registerXMLReader('tool', readTool);
     xmlService?.registerXMLReader('projectSkill', readProjectSkill);
     xmlService?.registerXMLReader('cliSkill', readCliSkill);
+    xmlService?.registerXMLReader('credential', readCredential);
     xmlService?.registerXMLReader('action', readLegacyAction);
   }
 

@@ -166,6 +166,21 @@ describe('writeActionTagMarkdown', () => {
       ).toBe(`<action type="${unsafeName}" category="cliSkill" label="bad" />`);
     }
   });
+
+  it('serializes a credential by reference, escaping its attributes', () => {
+    expect(
+      writeActionTagMarkdown({
+        actionCategory: 'credential',
+        actionLabel: 'GitHub "work" <token>',
+        actionType: 'github',
+      }),
+    ).toBe('<credential key="github" name="GitHub &quot;work&quot; &lt;token&gt;" />');
+  });
+
+  it('never turns a typed credential tag into a chip', () => {
+    expect(INLINE_ACTION_TAG_REGEX.test('<credential key="github" name="GitHub" />')).toBe(false);
+    expect(resolveActionTagFromMatch('credential', ' key="github" name="GitHub"')).toBeNull();
+  });
 });
 
 describe('isInCodeContext', () => {

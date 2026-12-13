@@ -11,8 +11,10 @@ import {
 } from '../initialState';
 import {
   applyChannelsHiddenByDefault,
+  applyGenerationInMoreByDefault,
   CHANNELS_HIDDEN_BY_DEFAULT,
   DEFAULT_SIDEBAR_ITEMS,
+  GENERATION_IN_MORE_BY_DEFAULT,
   readOverridableField,
   reorderSidebarItems,
   routeOverlayWrites,
@@ -242,6 +244,34 @@ describe('systemStatusSelectors', () => {
       };
 
       expect(systemStatusSelectors.taskListViewMode(s)).toBe('list');
+    });
+  });
+
+  describe('scheduledTaskViewMode', () => {
+    it('should open the scheduled tab on its list by default', () => {
+      expect(systemStatusSelectors.scheduledTaskViewMode(initialState)).toBe('list');
+    });
+
+    it('should ignore the pre-rename field that persisted the old calendar default', () => {
+      const s: GlobalState = {
+        ...initialState,
+        status: {
+          ...initialState.status,
+          scheduledTaskView: undefined,
+          ...({ scheduledTaskViewMode: 'calendar' } as object),
+        },
+      };
+
+      expect(systemStatusSelectors.scheduledTaskViewMode(s)).toBe('list');
+    });
+
+    it('should restore a picked calendar', () => {
+      const s: GlobalState = {
+        ...initialState,
+        status: { ...initialState.status, scheduledTaskView: 'calendar' },
+      };
+
+      expect(systemStatusSelectors.scheduledTaskViewMode(s)).toBe('calendar');
     });
   });
 
@@ -808,6 +838,8 @@ describe('systemStatusSelectors', () => {
       it('hiddenSidebarSections prefers overlay in workspace mode', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(stateWithOverlay)).toEqual([
           'recents',
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -828,14 +860,21 @@ describe('systemStatusSelectors', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual(['recents']);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+          'recents',
+        ]);
       });
 
       it('keeps `recents` and Channels visible in personal mode by default', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
       });
 
       it('layers workspace defaults on top of personal-mode hides when overlay is untouched', () => {
@@ -844,6 +883,8 @@ describe('systemStatusSelectors', () => {
         });
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'pages',
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
@@ -852,10 +893,14 @@ describe('systemStatusSelectors', () => {
         const s: GlobalState = merge(initialState, {
           status: {
             hiddenSidebarSections: ['recents'],
-            workspace: { hiddenSidebarSections: [] },
+            workspace: {
+              hiddenSidebarSections: [GENERATION_IN_MORE_BY_DEFAULT],
+            },
           },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
       });
     });
 
@@ -869,6 +914,31 @@ describe('systemStatusSelectors', () => {
         const hidden = setSidebarSectionHidden([], 'channels', true);
         expect(hidden).toEqual(['channels']);
         expect(setSidebarSectionHidden(hidden, 'channels', false)).toEqual([]);
+      });
+    });
+
+    // Generation moved into the "More" menu, which lists the hidden nav links. Lists saved
+    // before that move get it once; pinning Generation back must stick.
+    describe('applyGenerationInMoreByDefault', () => {
+      it('moves Generation into More in a list saved before the move', () => {
+        expect(applyGenerationInMoreByDefault([CHANNELS_HIDDEN_BY_DEFAULT])).toEqual([
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
+      });
+
+      it('moves Generation for a stored personal list that predates the move', () => {
+        const s: GlobalState = merge(initialState, {
+          status: { hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT] },
+        });
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toContain('image');
+      });
+
+      it('keeps Generation in the sidebar once the user pinned it back', () => {
+        const hidden = applyGenerationInMoreByDefault([]);
+        const pinned = setSidebarSectionHidden(hidden, 'image', false);
+        expect(applyGenerationInMoreByDefault(pinned)).toEqual([GENERATION_IN_MORE_BY_DEFAULT]);
       });
     });
 

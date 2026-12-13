@@ -7,6 +7,7 @@ import type {
   HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
+  SentAtMetadata,
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
@@ -23,6 +24,7 @@ import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
 import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
+import { resolveToolMode } from '@/helpers/executionTarget';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
@@ -35,6 +37,7 @@ import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
+import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
@@ -153,6 +156,8 @@ export interface TurnSetupInput {
   conversationAgentId: string;
   createdThreadId?: string;
   cronJobId?: string;
+  /** See `ExecAgentParams.extensions`. */
+  extensions?: Record<string, string>;
   externalOrigin?: InternalExecAgentParams['externalOrigin'];
   files?: InternalExecAgentParams['files'];
   /** Whether the turn @-mentions agents in a non-group conversation. */
@@ -179,6 +184,11 @@ export interface TurnSetupInput {
   selectedSkillIds?: string[];
   /** Tools the user selected for this turn; see `ExecAgentParams.selectedToolIds`. */
   selectedToolIds?: string[];
+  /**
+   * When the user sent this turn, stamped on its user message. A promise, so
+   * the sender's timezone is read while the topic is set up.
+   */
+  sentAt?: Promise<SentAtMetadata>;
   /** Shared-agent visitor gate — set only by the shareChat router. */
   shareGate?: AgentShareGate;
   /** See `ExecAgentParams.sourceDeviceId`. */
@@ -236,11 +246,19 @@ export interface TurnSetupResult {
   userMessageId?: string;
 }
 
-/** The agent's fixed execution target would drop a device the caller required. */
+/**
+ * A device the caller required would not be used: the agent's fixed execution
+ * target drops it, or the agent is in chat mode, whose runs use no device.
+ */
 export class RequestedDeviceIgnoredError extends Error {
-  constructor(readonly deviceId: string) {
+  constructor(
+    readonly deviceId: string,
+    readonly reason: 'chat-mode' | 'fixed-target' = 'fixed-target',
+  ) {
     super(
-      `This agent always runs on its configured execution target, so device ${deviceId} would be ignored. Drop the device, or have a workspace admin change the agent's execution target.`,
+      reason === 'chat-mode'
+        ? `This agent is in chat mode, which runs on no device, so device ${deviceId} would be ignored. Drop the device, or switch the agent to agent mode.`
+        : `This agent always runs on its configured execution target, so device ${deviceId} would be ignored. Drop the device, or have a workspace admin change the agent's execution target.`,
     );
     this.name = 'RequestedDeviceIgnoredError';
   }
@@ -279,6 +297,7 @@ export const setupTurn = async (
     cronJobId,
     webhookThread,
     openedByTopicId,
+    extensions,
     files,
     hasMentionedAgents,
     modelOverride,
@@ -296,6 +315,7 @@ export const setupTurn = async (
     runFromHistory,
     selectedSkillIds,
     selectedToolIds,
+    sentAt: sentAtPromise,
     shareGate,
     sourceDeviceId,
     steer,
@@ -325,6 +345,15 @@ export const setupTurn = async (
     !(isFixedDeviceTarget && agentConfig.agencyConfig?.boundDeviceId === requestedDeviceId)
   ) {
     throw new RequestedDeviceIgnoredError(requestedDeviceId);
+  }
+  // Nor when the agent is in chat mode: its run resolves to no execution
+  // target, so the device would neither be used nor, asleep, be woken.
+  if (
+    requireDevice &&
+    requestedDeviceId &&
+    resolveToolMode(agentConfig.chatConfig ?? undefined) === 'chat'
+  ) {
+    throw new RequestedDeviceIgnoredError(requestedDeviceId, 'chat-mode');
   }
   // `let`: a reused topic that already ran on a machine supplies the device
   // when the request names none (see the reuse branch below).
@@ -450,6 +479,16 @@ export const setupTurn = async (
         await routeToProjectDirectory(projectDirectory);
       }
 
+      // Deployment parameters of the new topic, asked before it is written: a
+      // refusal leaves nothing behind.
+      const extensionMetadata = await resolveNewTopicExtensions({
+        agentId: resolvedAgentId,
+        deviceId: topicBoundDeviceId ?? undefined,
+        extensions,
+        heterogeneousType: heterogeneousProvider?.type,
+        userId: deps.userId,
+        workspaceId: deps.workspaceId,
+      });
       const openedBy = await resolveTopicOpenedBy(deps.topicModel, openedByTopicId);
       const metadata = buildNewTopicMetadata({
         appContext,
@@ -475,7 +514,11 @@ export const setupTurn = async (
       const metadataWithSnapshot = await withProjectSandbox(deps, {
         agentId: resolvedAgentId,
         hasDirectory: !!projectDirectory,
-        metadata: metadata || snapshot.metadata ? { ...metadata, ...snapshot.metadata } : undefined,
+        // The deployment's keys go first: keys the server sets itself win.
+        metadata:
+          metadata || snapshot.metadata || extensionMetadata
+            ? { ...extensionMetadata, ...metadata, ...snapshot.metadata }
+            : undefined,
         projectId: turnProjectId,
       });
       // Second argument: the id the client already rendered this topic under
@@ -595,7 +638,10 @@ export const setupTurn = async (
       // conversation as if it were their own. A share visitor's own run is
       // authorized separately via `shareGate` — already re-validated upstream by
       // `findVisitorTopicOrThrow` in `shareChat.ts` — and must keep working.
-      if (!shareGate && existingTopic?.senderId) {
+      // A server entry point that opted its models in to visitor topics (a
+      // Channel run of a connected personal Agent) is authorized the same way:
+      // the tRPC `execAgent` route never opts in.
+      if (!shareGate && !deps.topicModel.includesShareVisitors && existingTopic?.senderId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
       }
 
@@ -739,10 +785,10 @@ export const setupTurn = async (
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
   // Only a person's own send carries the device they typed on: a share visitor
   // acts on someone else's agent, and bot / agent turns have no such device.
-  const sourceDevice =
-    shareGate || botSender || agentSender
-      ? undefined
-      : await resolveSourceDevice(deps, sourceDeviceId);
+  const [sourceDevice, sentAt] = await Promise.all([
+    shareGate || botSender || agentSender ? undefined : resolveSourceDevice(deps, sourceDeviceId),
+    sentAtPromise,
+  ]);
   const requestTriggerMetadata = buildUserTurnMetadata({
     agentSender,
     appContext,
@@ -752,6 +798,7 @@ export const setupTurn = async (
     hasMentionedAgents,
     selectedSkillIds,
     selectedToolIds,
+    sentAt,
     sourceDevice,
     steer,
     trigger,
@@ -786,7 +833,7 @@ export const setupTurn = async (
       // Anchor the new user turn on the selected branch's tail (see
       // `createUserTurnAnchor` for why it is never left undefined).
       const anchor = createUserTurnAnchor(deps.messageModel, {
-        allowShareVisitor: !!shareGate,
+        allowShareVisitor: !!shareGate || !!deps.topicModel.includesShareVisitors,
         clientParentId: clientIds?.userMessageParentId,
         groupId: appContext?.groupId ?? undefined,
         sessionId: appContext?.sessionId,

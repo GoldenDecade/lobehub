@@ -78,7 +78,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -977,6 +977,8 @@ export interface DeviceListeningPort {
   cwd?: string;
   /** The listening process runs inside the requested project directory. */
   inProject: boolean;
+  // Absent from devices that predate topic detection.
+  inTopic?: boolean;
   /** Which loopback address reaches it — `ipv6` means `::1` only. */
   loopback: 'both' | 'ipv4' | 'ipv6';
   pid?: number;

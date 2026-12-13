@@ -21,6 +21,7 @@ export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'getLocalFilePreview',
   'killShellCommand',
   'listProjectDirectory',
+  'mintDeviceExecToken',
   'moveProjectFiles',
   'openTunnel',
   'readExternalAssetForPublish',

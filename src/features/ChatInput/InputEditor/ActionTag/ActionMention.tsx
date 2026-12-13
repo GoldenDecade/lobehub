@@ -1,7 +1,7 @@
 import { Flexbox, Icon, Tooltip } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
-import { TargetIcon, TerminalIcon, WrenchIcon } from 'lucide-react';
+import { KeyRoundIcon, TargetIcon, TerminalIcon, WrenchIcon } from 'lucide-react';
 import type { FC, MouseEvent } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,6 +37,7 @@ const CATEGORY_ICON: Record<ActionTagCategory, FC<any>> = {
   agentSkill: SkillsIcon,
   cliSkill: SkillsIcon,
   command: TerminalIcon,
+  credential: KeyRoundIcon,
   projectSkill: SkillsIcon,
   skill: SkillsIcon,
   tool: WrenchIcon,
@@ -51,6 +52,7 @@ const CATEGORY_I18N_KEY: Record<ActionTagCategory, string> = {
   agentSkill: 'actionTag.category.agentSkill',
   cliSkill: 'actionTag.category.cliSkill',
   command: 'actionTag.category.command',
+  credential: 'actionTag.category.credential',
   projectSkill: 'actionTag.category.projectSkill',
   skill: 'actionTag.category.skill',
   tool: 'actionTag.category.tool',
@@ -60,6 +62,7 @@ const CATEGORY_TOOLTIP_I18N_KEY: Record<ActionTagCategory, string> = {
   agentSkill: 'actionTag.tooltip.agentSkill',
   cliSkill: 'actionTag.tooltip.cliSkill',
   command: 'actionTag.tooltip.command',
+  credential: 'actionTag.tooltip.credential',
   projectSkill: 'actionTag.tooltip.projectSkill',
   skill: 'actionTag.tooltip.skill',
   tool: 'actionTag.tooltip.tool',
@@ -67,11 +70,18 @@ const CATEGORY_TOOLTIP_I18N_KEY: Record<ActionTagCategory, string> = {
 
 const CATEGORY_STYLE_KEY: Record<
   ActionTagCategory,
-  'agentSkillTag' | 'cliSkillTag' | 'commandTag' | 'projectSkillTag' | 'skillTag' | 'toolTag'
+  | 'agentSkillTag'
+  | 'cliSkillTag'
+  | 'commandTag'
+  | 'credentialTag'
+  | 'projectSkillTag'
+  | 'skillTag'
+  | 'toolTag'
 > = {
   agentSkill: 'agentSkillTag',
   cliSkill: 'cliSkillTag',
   command: 'commandTag',
+  credential: 'credentialTag',
   projectSkill: 'projectSkillTag',
   skill: 'skillTag',
   tool: 'toolTag',

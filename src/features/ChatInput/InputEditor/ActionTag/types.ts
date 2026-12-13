@@ -14,9 +14,13 @@
  *                   that starts with `/name` (agy's builtin, global and plugin
  *                   skills). It is not in the runtime registry, so the chip
  *                   serializes back to that literal prefix.
+ * 7. Credential   — A saved vault credential, inserted from the composer's vault menu.
+ *                   The chip holds the key and display name only, never the value; it
+ *                   serializes as `<credential key="..." name="..." />` and selects the
+ *                   credentials tool so the run can use it through `lobe-creds`.
  */
 export type ActionTagCategory =
-  'command' | 'skill' | 'tool' | 'projectSkill' | 'agentSkill' | 'cliSkill';
+  'command' | 'skill' | 'tool' | 'projectSkill' | 'agentSkill' | 'cliSkill' | 'credential';
 
 // Built-in commands: client-side intercepted, never sent to AI.
 // `goal` is the exception — it has no client handler; it serializes back to the
