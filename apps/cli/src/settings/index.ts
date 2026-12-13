@@ -7,7 +7,11 @@ import { deviceMetricsBacklogFileName } from '@lobechat/device-control/metrics';
 import { deviceGatewayServerKey, normalizeDeviceGatewayUrl } from '@lobechat/device-gateway-client';
 
 import { resolveCliDirName } from '../constants/identity';
-import { DEFAULT_AGENT_GATEWAY_URL, DEFAULT_SERVER_URL } from '../constants/urls';
+import {
+  canonicalServerUrl,
+  DEFAULT_AGENT_GATEWAY_URL,
+  DEFAULT_SERVER_URL,
+} from '../constants/urls';
 import { log } from '../utils/logger';
 
 export interface StoredSettings {
@@ -20,7 +24,7 @@ export interface StoredSettings {
   deviceGatewayUrls?: Record<string, string>;
   /**
    * Pre-discovery global device gateway. Read only as the saved address of the
-   * login it was saved with (`serverUrl`, or official cloud when that is unset).
+   * login it was saved with (`serverUrl`, or the default server when unset).
    */
   gatewayUrl?: string;
   serverUrl?: string;
@@ -56,12 +60,24 @@ export function normalizeUrl(url: string | undefined): string | undefined {
   return withScheme.replace(/\/+$/, '');
 }
 
+/** `normalizeUrl` that also maps a legacy official API origin to the current one. */
+export function normalizeServerUrl(url: string | undefined): string | undefined {
+  const normalized = normalizeUrl(url);
+  return normalized ? canonicalServerUrl(normalized) : undefined;
+}
+
 export function resolveServerUrl(): string {
-  const envServerUrl = normalizeUrl(process.env.LOBEHUB_SERVER);
-  const settingsServerUrl = normalizeUrl(loadSettings()?.serverUrl);
+  const envServerUrl = normalizeServerUrl(process.env.LOBEHUB_SERVER);
+  const settingsServerUrl = normalizeServerUrl(loadSettings()?.serverUrl);
 
   return envServerUrl || settingsServerUrl || DEFAULT_SERVER_URL;
 }
+
+/** Device gateway key of `serverUrl`, the same for a legacy official origin. */
+const gatewayServerKey = (serverUrl: string) => {
+  const normalized = normalizeServerUrl(serverUrl);
+  return normalized ? deviceGatewayServerKey(normalized) : undefined;
+};
 
 export function resolveAgentGatewayUrl(): string | undefined {
   const envUrl = normalizeUrl(process.env.AGENT_GATEWAY_URL);
@@ -74,7 +90,7 @@ function normalizeDeviceGatewayUrls(value: unknown): Record<string, string> | un
   if (!value || typeof value !== 'object') return undefined;
 
   const entries = Object.entries(value).flatMap(([server, url]) => {
-    const key = deviceGatewayServerKey(server);
+    const key = gatewayServerKey(server);
     const normalized = normalizeDeviceGatewayUrl(url);
     return key && normalized ? [[key, normalized] as const] : [];
   });
@@ -83,7 +99,7 @@ function normalizeDeviceGatewayUrls(value: unknown): Record<string, string> | un
 
 function normalizeSettings(settings: StoredSettings): StoredSettings {
   const agentGatewayUrl = normalizeUrl(settings.agentGatewayUrl);
-  const serverUrl = normalizeUrl(settings.serverUrl);
+  const serverUrl = normalizeServerUrl(settings.serverUrl);
 
   return {
     agentGatewayUrl: agentGatewayUrl === DEFAULT_AGENT_GATEWAY_URL ? undefined : agentGatewayUrl,
@@ -221,9 +237,10 @@ export function loadActiveWorkspace(): ActiveWorkspaceRecord | undefined {
     if (typeof workspaceId !== 'string' || !WORKSPACE_ID_PATTERN.test(workspaceId))
       return undefined;
     if (typeof identity !== 'string' || !identity) return undefined;
-    if (typeof serverUrl !== 'string' || !serverUrl) return undefined;
+    const normalizedServerUrl = typeof serverUrl === 'string' && normalizeServerUrl(serverUrl);
+    if (!normalizedServerUrl) return undefined;
 
-    return { identity, serverUrl, workspaceId };
+    return { identity, serverUrl: normalizedServerUrl, workspaceId };
   } catch {
     // not yet created, unreadable, or not JSON — personal scope
     return undefined;
@@ -263,12 +280,10 @@ export function loadSettings(): StoredSettings | null {
 
 /**
  * The server a pre-discovery `gatewayUrl` belongs to: the saved login it was
- * used with (`serverUrl` is only stored for a non-official server).
+ * used with (`serverUrl` is only stored for a non-default server).
  */
 const legacyGatewayOwner = (settings: StoredSettings | null) =>
-  settings?.gatewayUrl
-    ? deviceGatewayServerKey(settings.serverUrl || DEFAULT_SERVER_URL)
-    : undefined;
+  settings?.gatewayUrl ? gatewayServerKey(settings.serverUrl || DEFAULT_SERVER_URL) : undefined;
 
 /**
  * Device gateway address saved for `serverUrl` — the server the current
@@ -276,7 +291,7 @@ const legacyGatewayOwner = (settings: StoredSettings | null) =>
  * `LOBEHUB_SERVER` points elsewhere. Never another server's address.
  */
 export function loadDeviceGatewayUrl(serverUrl: string): string | undefined {
-  const key = deviceGatewayServerKey(serverUrl);
+  const key = gatewayServerKey(serverUrl);
   const settings = loadSettings();
   if (!key || !settings) return undefined;
 
@@ -288,7 +303,7 @@ export function loadDeviceGatewayUrl(serverUrl: string): string | undefined {
 
 /** Remember `gatewayUrl` as the device gateway of `serverUrl`. */
 export function saveDeviceGatewayUrl(serverUrl: string, gatewayUrl: string): void {
-  const key = deviceGatewayServerKey(serverUrl);
+  const key = gatewayServerKey(serverUrl);
   if (!key) return;
 
   const settings = loadSettings() ?? {};
@@ -310,7 +325,8 @@ export function settingsForLogin(
   existing: StoredSettings | null,
   serverUrl: string,
 ): StoredSettings {
-  const sameServer = (existing?.serverUrl || DEFAULT_SERVER_URL) === serverUrl;
+  const sameServer =
+    normalizeServerUrl(existing?.serverUrl || DEFAULT_SERVER_URL) === normalizeServerUrl(serverUrl);
   const deviceGatewayUrls = { ...existing?.deviceGatewayUrls };
 
   const gatewayUrl = sameServer ? existing?.gatewayUrl : undefined;

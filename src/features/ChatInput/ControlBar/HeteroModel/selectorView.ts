@@ -67,15 +67,36 @@ export type SelectorShape =
 export const resolveSelectorShape = (
   provider: HeterogeneousProviderConfig | undefined,
   enabled: boolean,
+  {
+    member = false,
+    modelLocked = false,
+  }: {
+    /** A Workspace member: the Agent-level mode is not theirs to change. */
+    member?: boolean;
+    /** The model shows but cannot change (see `buildSelectorView`). */
+    modelLocked?: boolean;
+  } = {},
 ): SelectorShape => {
-  const capability = getHeteroSelectorCapability(provider?.type);
-  if (!provider || !enabled || !capability || Object.keys(capability).length === 0) {
+  const fullCapability = getHeteroSelectorCapability(provider?.type);
+  // Under API auth the model is the Agent's API binding and a pick here would be
+  // ignored at run time; reasoning still follows that bound model.
+  const apiBound = provider?.authMode === 'api';
+  const capability =
+    fullCapability && (apiBound || (member && fullCapability.mode))
+      ? {
+          ...fullCapability,
+          ...(apiBound && { model: undefined }),
+          ...(member && { mode: undefined }),
+        }
+      : fullCapability;
+  const dimensions = Object.values(capability ?? {}).filter(Boolean);
+  if (!provider || !enabled || !capability || dimensions.length === 0) {
     return { kind: 'none' };
   }
 
   const hasOtherDimensions = !!capability.effort || !!capability.mode || !!capability.speed;
 
-  if (capability.model?.source === 'catalog' && !hasOtherDimensions) {
+  if (capability.model?.source === 'catalog' && !hasOtherDimensions && !modelLocked) {
     return { capability: { ...capability, model: capability.model }, kind: 'catalog' };
   }
 
@@ -130,11 +151,17 @@ export const buildSelectorView = ({
   models,
   provider,
   t,
+  modelLocked,
   topicPin,
   topicScoped = false,
   useCatalogModel = false,
 }: {
   capability: HeteroSelectorCapability;
+  /**
+   * Why the model cannot change here (a Workspace Agent that fixes it). The
+   * model then shows as a single disabled entry carrying this reason.
+   */
+  modelLocked?: string;
   models?: HeterogeneousAgentModel[];
   /** The effective config, with any topic pins already applied. */
   provider: HeterogeneousProviderConfig;
@@ -146,8 +173,13 @@ export const buildSelectorView = ({
   /** Promotes a static-default provider (e.g. Claude Code with `modelPicker.options`) to catalog mode. */
   useCatalogModel?: boolean;
 }): SelectorView => {
+  // Under API auth the model is the bound one (`apiConfig.model`), not a CLI
+  // selection; dependent options such as reasoning levels follow it even when
+  // the model itself is not offered here.
   const configuredModel =
-    capability.model?.resolve(provider) ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
+    (provider.authMode === 'api' ? provider.apiConfig?.model : undefined) ??
+    capability.model?.resolve(provider) ??
+    HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const variant =
     provider.type === 'antigravity' ? findAntigravityVariant(models, configuredModel) : undefined;
   const model = variant?.model.id ?? configuredModel;
@@ -166,7 +198,8 @@ export const buildSelectorView = ({
   const effortLabel = effort ? t(effortLabelKeys[effort]) : undefined;
   const modeLabel = mode ? t(getModeLabelKey(mode)) : undefined;
   const isCatalogModel =
-    capability.model?.source === 'catalog' || Boolean(useCatalogModel && models?.length);
+    (capability.model?.source === 'catalog' || Boolean(useCatalogModel && models?.length)) &&
+    !modelLocked;
   const isModeOnly =
     !!capability.mode && !capability.model && !capability.effort && !capability.speed;
 
@@ -187,7 +220,16 @@ export const buildSelectorView = ({
 
   const dimensions: SelectorDimension[] = [];
 
-  if (capability.model && !isCatalogModel) {
+  if (capability.model && modelLocked) {
+    dimensions.push({
+      current: model,
+      key: 'model',
+      label: t('heteroAgent.modelSelector.model'),
+      options: [{ desc: modelLocked, disabled: true, label: modelLabel, value: model }],
+      source: modelLocked,
+      valueLabel: modelLabel,
+    });
+  } else if (capability.model && !isCatalogModel) {
     const baseOptions: SelectorDimensionOption[] = [
       { label: defaultLabel, value: HETEROGENEOUS_AGENT_DEFAULT_SELECTION },
       ...getStaticModelOptions(provider.type),

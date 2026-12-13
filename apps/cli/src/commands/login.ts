@@ -13,7 +13,7 @@ import { DEFAULT_SERVER_URL } from '../constants/urls';
 import { registerDevice, resolveDeviceIdentity } from '../device/register';
 import {
   loadSettings,
-  normalizeUrl,
+  normalizeServerUrl,
   resolveServerUrl,
   saveSettings,
   settingsForLogin,
@@ -75,7 +75,7 @@ export function registerLoginCommand(program: Command) {
       `Log in without a browser using a one-time pairing code generated in ${CLI_PRODUCT_NAME}`,
     )
     .action(async (options: LoginOptions) => {
-      const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
+      const serverUrl = normalizeServerUrl(options.server) || resolveServerUrl();
 
       log.info(`Starting login to ${serverUrl}...`);
 

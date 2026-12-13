@@ -24,8 +24,8 @@ vi.mock('../settings', async (importOriginal) => {
     ...actual,
     loadSettings,
     resolveServerUrl: () =>
-      actual.normalizeUrl(process.env.LOBEHUB_SERVER) ||
-      actual.normalizeUrl(loadSettings()?.serverUrl) ||
+      actual.normalizeServerUrl(process.env.LOBEHUB_SERVER) ||
+      actual.normalizeServerUrl(loadSettings()?.serverUrl) ||
       actual.resolveServerUrl(),
     saveSettings: vi.fn(),
   };
@@ -95,8 +95,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://app.lobehub.com/verify',
-        verification_uri_complete: 'https://app.lobehub.com/verify?code=USER-CODE',
+        verification_uri: 'https://api.lobehub.com/verify',
+        verification_uri_complete: 'https://api.lobehub.com/verify?code=USER-CODE',
         ...overrides,
       }),
       ok: true,

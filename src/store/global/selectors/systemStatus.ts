@@ -118,6 +118,9 @@ const agentSidebarSections =
   (s: GlobalState): Record<string, boolean> | undefined =>
     agentId ? s.status.expandAgentSidebarSectionsByAgent?.[agentId] : undefined;
 
+const expandedChannelRunTopicGroups = (s: GlobalState): Record<string, boolean> | undefined =>
+  s.status.expandedChannelRunTopicGroups;
+
 const projectSidebarSections =
   (projectId: string | undefined) =>
   (s: GlobalState): Record<string, boolean> | undefined =>
@@ -698,6 +701,7 @@ export const systemStatusSelectors = {
   disabledModelProvidersSortType,
   disabledModelsSortType,
   expandInputActionbar,
+  expandedChannelRunTopicGroups,
   docsPageSectionView,
   filePanelWidth,
   getAgentSystemRoleExpanded,
