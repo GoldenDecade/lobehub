@@ -65,8 +65,12 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.updateWorkspaceDevice', 'mutation'],
     ['device.setWorkspaceDeviceVisibility', 'mutation'],
     ['device.shareDeviceToWorkspace', 'mutation'],
-    // Channels open only the caller's own emojis
-    ['channel.list', 'query'],
+    // Channels open only custom emojis and explicit channel management procedures;
+    // impersonated messaging, channel deletion, inviting people and grant decisions stay closed
+    ['channel.addUser', 'mutation'],
+    ['channel.decideDeviceGrant', 'mutation'],
+    ['channel.remove', 'mutation'],
+    ['channel.send', 'mutation'],
     ['channel.sendMessage', 'mutation'],
     ['channel.toggleReaction', 'mutation'],
   ] as const)('does not reach %s', (path, type) => {
@@ -95,6 +99,12 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['artboard.readFile', 'query'],
     ['artboard.publish', 'mutation'],
     ['artboard.unpublish', 'mutation'],
+    ['channel.addAgent', 'mutation'],
+    ['channel.create', 'mutation'],
+    ['channel.detail', 'query'],
+    ['channel.list', 'query'],
+    ['channel.openDirect', 'mutation'],
+    ['channel.removeMember', 'mutation'],
     ['channel.emoji.create', 'mutation'],
     ['channel.emoji.createBatch', 'mutation'],
     ['channel.emoji.createPack', 'mutation'],
@@ -109,6 +119,12 @@ describe('HETERO_CALLER_SCOPES', () => {
 
   it.each([
     ['botMessage.sendMessage', 'mutation'],
+    ['channel.addAgent', 'mutation'],
+    ['channel.create', 'mutation'],
+    ['channel.detail', 'query'],
+    ['channel.list', 'query'],
+    ['channel.openDirect', 'mutation'],
+    ['channel.removeMember', 'mutation'],
     ['channel.emoji.create', 'mutation'],
     ['channel.emoji.createBatch', 'mutation'],
     ['channel.emoji.createPack', 'mutation'],

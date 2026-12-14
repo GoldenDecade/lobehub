@@ -102,6 +102,7 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
+ * - `channel:manage` — listing channels and members, creating group channels, opening direct conversations, and adding/removing group members
  * - `device:read` — listing the user's devices, to pick one for a run
  * - `device:wake` — starting one of the user's sleeping cloud devices
  * - `emoji:write` — the user's own custom emojis
@@ -115,6 +116,7 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
+  'channel:manage',
   'device:read',
   'device:wake',
   'emoji:write',
@@ -127,18 +129,19 @@ export type ApiKeyScope =
 /**
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
- * — tasks, documents, files, acceptance, artboards, bot messages, custom
- * emojis, picking a device, waking a sleeping cloud device and reading traces —
- * so the run cannot reach the account's high-risk surfaces: workspace ownership
- * and lifecycle, billing, member and role management, API keys, OAuth apps and
- * account deletion all stay closed, as for any restricted key. Widen it per
- * namespace when an agent needs more.
+ * — tasks, documents, files, acceptance, artboards, bot messages, channel
+ * management, custom emojis, picking a device, waking a sleeping cloud device
+ * and reading traces — so the run cannot reach the account's high-risk
+ * surfaces: workspace ownership and lifecycle, billing, member and role
+ * management, API keys, OAuth apps and account deletion all stay closed, as
+ * for any restricted key. Widen it per namespace when an agent needs more.
  */
 export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'acceptance:write',
   'agent:write',
   'artboard:write',
   'bot:message',
+  'channel:manage',
   'chat:write',
   'device:read',
   'device:wake',
@@ -358,7 +361,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   canvas: 'blocked',
   changelog: 'open',
   // Sending wakes Agent runs on members' devices; no key-based client drives Channels yet.
-  // Only `channel.emoji.*` is granted, in TRPC_PROCEDURE_SCOPE_GRANTS
+  // Only `channel.emoji.*` and channel management (`channel:manage`) are granted in
+  // TRPC_PROCEDURE_SCOPE_GRANTS for device runs; restricted API keys stay blocked.
   channel: rw(null, null),
   // the address book sends and accepts contact requests and grants access to shared Agents
   contact: 'blocked',
@@ -636,6 +640,16 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
  * narrow and only for procedures that enforce their own authorization.
  */
 export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
+  // channel roster & lifecycle management for `lh channel` in agent runs;
+  // `channel:manage` is internal, so restricted keys stay blocked. Impersonated
+  // messaging (`channel.send`), edits/deletes, channel deletion/archiving,
+  // inviting users and approving device/agent grants stay closed.
+  'channel.addAgent': 'channel:manage',
+  'channel.create': 'channel:manage',
+  'channel.detail': 'channel:manage',
+  'channel.list': 'channel:manage',
+  'channel.openDirect': 'channel:manage',
+  'channel.removeMember': 'channel:manage',
   // the caller's own custom emojis, for `lh emoji`; `emoji:write` is internal,
   // so restricted keys stay blocked
   'channel.emoji.create': 'emoji:write',

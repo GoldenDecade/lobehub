@@ -8,7 +8,7 @@
 
 export type ChannelRuntime = 'cli' | 'native';
 
-type ChannelCapabilityGroup = 'conversation' | 'elsewhere' | 'threads';
+type ChannelCapabilityGroup = 'conversation' | 'elsewhere' | 'management' | 'threads';
 
 /** What a guide is written against: the runtime, and how it names another capability. */
 interface GuideContext {
@@ -64,7 +64,12 @@ export type ChannelCapabilityId =
   | 'archiveThread'
   | 'steerThread'
   | 'watchThreads'
-  | 'postMessage';
+  | 'postMessage'
+  | 'createChannel'
+  | 'listMembers'
+  | 'addAgent'
+  | 'removeMember'
+  | 'openDirect';
 
 const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   readHistory: {
@@ -239,6 +244,46 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
   },
+  createChannel: {
+    cli: '`lh channel create --title "<title>" [--agent <agentId>...] [--user <userId>...] [--project <projectId> [--join-project]]`',
+    cliCommands: ['channel create'],
+    group: 'management',
+    guide: () =>
+      'Create a new group Channel for the requester, optionally seeded with initial Agents or people. Use the returned `reference` (`<#chn_…>`) when reporting where it was created.',
+    title: 'Create a group Channel',
+  },
+  listMembers: {
+    cli: '`lh channel members <channelId>`',
+    cliCommands: ['channel members'],
+    group: 'management',
+    guide: () =>
+      'Inspect the active people and Agents in a Channel, including their member UUIDs, roles, muted status and bound devices.',
+    title: 'List Channel members',
+  },
+  addAgent: {
+    cli: '`lh channel add-agent <channelId> --agent <agentId> [--name <name>] [--description <text>] [--device <deviceId> [--cwd <path>]] [--join-project]`',
+    cliCommands: ['channel add-agent'],
+    group: 'management',
+    guide: () =>
+      'Add an Agent (for example, one you just created with `lh agent create`) into an existing group Channel so it can be @mentioned and answer there. Idempotent if the Agent is already in the Channel.',
+    title: 'Add an Agent to a Channel',
+  },
+  removeMember: {
+    cli: '`lh channel remove-member <channelId> (--member <memberId> | --agent <agentId> | --user <userId>)`',
+    cliCommands: ['channel remove-member'],
+    group: 'management',
+    guide: () =>
+      'Remove an active member (Agent or person) from a group Channel. Pass `--agent <agentId>`, `--user <userId>`, or a `--member <memberId>` from `lh channel members`.',
+    title: 'Remove a member from a group Channel',
+  },
+  openDirect: {
+    cli: '`lh channel open-direct <agentId>`',
+    cliCommands: ['channel open-direct'],
+    group: 'management',
+    guide: () =>
+      'Open (or reuse) the requester’s 1-on-1 direct Channel with an Agent, so it appears in Channels and can be reached directly or via `lh channel send`.',
+    title: 'Open a direct Channel with an Agent',
+  },
 };
 
 /** The capability list, for coverage tests on both sides. */
@@ -289,6 +334,10 @@ const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, Grou
     cli: '**Posting elsewhere as yourself.**',
     native: '**Posting elsewhere as yourself.**',
   },
+  management: {
+    cli: '**Managing Channels and members.**',
+    native: '**Managing Channels and members.**',
+  },
   threads: {
     cli: '**Parallel work in Threads.** Each Thread of this Channel is a separate conversation where you can answer in parallel. When the person talks about "the tasks" or "the first one / the third one", they usually mean your replies in this Channel\'s Threads; act on them directly, not by creating tasks:',
     native:
@@ -337,7 +386,7 @@ export const buildChannelToolGuide = (
       ? `- **${capability.title}**: ${capability.cli}. ${guide}`
       : `- **${capability.title}**: ${guide}`;
   };
-  return (['conversation', 'threads', 'elsewhere'] as const)
+  return (['conversation', 'threads', 'elsewhere', 'management'] as const)
     .flatMap((group) => {
       const items = ids
         .map((id) => capabilities[id] as ChannelCapability)

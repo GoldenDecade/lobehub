@@ -52,6 +52,17 @@ const testRouter = trpc.router({
   }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
+  channel: trpc.router({
+    addAgent: authed.mutation(() => 'added'),
+    addUser: authed.mutation(() => 'invited'),
+    create: authed.mutation(() => 'created'),
+    detail: authed.query(() => 'detail'),
+    list: authed.query(() => 'channels'),
+    openDirect: authed.mutation(() => 'opened'),
+    remove: authed.mutation(() => 'removed-channel'),
+    removeMember: authed.mutation(() => 'removed-member'),
+    send: authed.mutation(() => 'sent-as-user'),
+  }),
   device: trpc.router({
     browseDirectory: authed.query(() => 'listing'),
     listDevices: authed.query(() => 'devices'),
@@ -145,6 +156,26 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
     await expect(caller().artboard.create()).resolves.toBe('created');
     await expect(caller().artboard.publish()).resolves.toBe('published');
     await expect(caller().artboard.unpublish()).resolves.toBe('unpublished');
+  });
+
+  it('reaches channel management routes, but keeps messaging, user invites and deletion closed', async () => {
+    await expect(caller().channel.list()).resolves.toBe('channels');
+    await expect(caller().channel.detail()).resolves.toBe('detail');
+    await expect(caller().channel.create()).resolves.toBe('created');
+    await expect(caller().channel.addAgent()).resolves.toBe('added');
+    await expect(caller().channel.openDirect()).resolves.toBe('opened');
+    await expect(caller().channel.removeMember()).resolves.toBe('removed-member');
+
+    await expect(caller().channel.send()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('channel management'),
+    });
+    await expect(caller().channel.addUser()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(caller().channel.remove()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    const apiKey = createCaller({ apiKeyScopes: ['agent:write', 'chat:write'] } as any);
+    await expect(apiKey.channel.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(apiKey.channel.addAgent()).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   /**

@@ -3,10 +3,15 @@ import type { Command } from 'commander';
 
 import { getChannelApi } from '../api/channel';
 import {
+  addChannelAgent,
+  createGroupChannel,
   getChannelUserApi,
+  listChannelMembers,
   listOwnChannels,
   listOwnThreads,
+  openDirectChannel,
   readOwnHistory,
+  removeChannelMemberBySelector,
 } from '../api/channelUser';
 import { outputJson } from '../utils/format';
 import { defaultRequestKey } from '../utils/requestKey';
@@ -17,6 +22,26 @@ const numberOption = (value: string) => {
   if (!Number.isSafeInteger(result) || result < 0)
     throw new Error('Expected a non-negative integer');
   return result;
+};
+
+const collectOption = (value: string, previous: string[] = []) => [...previous, value];
+
+/**
+ * Whether the current operation token carries `channel:message` (i.e. a Channel run rather than a
+ * plain topic/task run). Plain runs still carry a `hetero-operation` JWT with `caller:act` and
+ * list Channels through `channel.list` (`channel:manage`) instead of `channel.listChannels`.
+ */
+const hasChannelMessagingToken = () => {
+  if (!hasOperationToken()) return false;
+  const injectedJwt = process.env.LOBEHUB_JWT;
+  if (!injectedJwt) return true;
+  try {
+    const payload = JSON.parse(Buffer.from(injectedJwt.split('.')[1], 'base64url').toString());
+    if (!Array.isArray(payload.capabilities)) return true;
+    return payload.capabilities.includes('channel:message');
+  } catch {
+    return true;
+  }
 };
 
 const NO_RUN_THREAD =
@@ -31,16 +56,18 @@ const NO_RUN_CHANNEL =
 /**
  * Two credentials, never mixed:
  * - A run's operation token: reads stay in the run's Channel (its own conversation, or another
- *   Thread of it by `--thread`), and an Agent it asks is asked as the run's Agent.
+ *   Thread of it by `--thread`), and an Agent it asks is asked as the run's Agent. With
+ *   `caller:act` (`channel:manage`), it can also list Channels and members, create group Channels,
+ *   add Agents, remove group members and open direct Channels for the requester.
  * - The caller's own login (device login, a user `LOBEHUB_JWT`): `--channel` names any Channel the
- *   caller is a member of, checked like the app checks it, and Threads can be archived.
+ *   caller is a member of, checked like the app checks it, and Channels/Threads can be managed.
  * An operation-token run never falls back to the device owner's account.
  */
 export const registerChannelCommand = (program: Command) => {
   const channel = program
     .command('channel')
     .description(
-      'Read the current Agent run’s Channel conversation and ask Agents in other Channels; with your own login, read and archive Threads of your Channels',
+      'Read and post in Channel conversations, ask Agents in other Channels, and manage Channels, members and direct conversations',
     );
   channel
     .command('history')
@@ -187,7 +214,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--limit <count>', 'Channels to return (1–20, default 10)', numberOption)
     .option('--json', 'Print structured JSON')
     .action(async (options: { agent?: string; limit?: number; query?: string }) => {
-      if (!hasOperationToken()) {
+      if (!hasChannelMessagingToken()) {
         outputJson(
           await listOwnChannels(await getChannelUserApi(), {
             agentId: options.agent,
@@ -205,6 +232,112 @@ export const registerChannelCommand = (program: Command) => {
           query: options.query,
         }),
       );
+    });
+  channel
+    .command('members <channelId>')
+    .description('List active human and Agent members of a Channel (including member UUIDs)')
+    .option('--json', 'Print structured JSON')
+    .action(async (channelId: string) => {
+      outputJson(await listChannelMembers(await getChannelUserApi(), channelId));
+    });
+  channel
+    .command('create')
+    .description('Create a new group Channel, optionally with initial Agents or users')
+    .requiredOption('-t, --title <title>', 'Group Channel title')
+    .option(
+      '--agent <agentId>',
+      'Initial Agent ID to include in the Channel (repeatable)',
+      collectOption,
+    )
+    .option(
+      '--user <userId>',
+      'Initial user ID to invite to the Channel (repeatable)',
+      collectOption,
+    )
+    .option('--project <projectId>', 'Attach the new Channel to a project')
+    .option('--join-project', 'With --project: seat outside Agents in that project first')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (options: {
+        agent?: string[];
+        joinProject?: boolean;
+        project?: string;
+        title: string;
+        user?: string[];
+      }) => {
+        outputJson(
+          await createGroupChannel(await getChannelUserApi(), {
+            agentIds: options.agent,
+            joinProject: options.joinProject,
+            projectId: options.project,
+            title: options.title,
+            userIds: options.user,
+          }),
+        );
+      },
+    );
+  channel
+    .command('add-agent <channelId>')
+    .description('Add an Agent to an existing group Channel')
+    .requiredOption('--agent <agentId>', 'Agent ID to add')
+    .option('--name <name>', 'Channel-specific display name for the Agent')
+    .option('--description <text>', 'Channel-specific routing description for the Agent')
+    .option('--device <deviceId>', 'Run this Agent on a specific device in this Channel')
+    .option('--cwd <path>', 'Working directory on --device')
+    .option('--join-project', 'In a project Channel: seat an outside Agent in the project first')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (
+        channelId: string,
+        options: {
+          agent: string;
+          cwd?: string;
+          description?: string;
+          device?: string;
+          joinProject?: boolean;
+          name?: string;
+        },
+      ) => {
+        outputJson(
+          await addChannelAgent(await getChannelUserApi(), {
+            agentId: options.agent,
+            channelId,
+            description: options.description,
+            deviceId: options.device,
+            joinProject: options.joinProject,
+            name: options.name,
+            workingDirectory: options.cwd,
+          }),
+        );
+      },
+    );
+  channel
+    .command('remove-member <channelId>')
+    .description(
+      'Remove an active member from a group Channel by member UUID, agent ID, or user ID',
+    )
+    .option('--member <memberId>', 'Channel member UUID (from `lh channel members`)')
+    .option('--agent <agentId>', 'Remove this active Agent from the Channel')
+    .option('--user <userId>', 'Remove this active person from the Channel')
+    .option('--json', 'Print structured JSON')
+    .action(
+      async (channelId: string, options: { agent?: string; member?: string; user?: string }) => {
+        outputJson(
+          await removeChannelMemberBySelector(await getChannelUserApi(), {
+            agentId: options.agent,
+            channelId,
+            memberId: options.member,
+            userId: options.user,
+          }),
+        );
+      },
+    );
+  channel
+    .command('open-direct <agentId>')
+    .description('Open (or reuse) your direct 1-on-1 conversation Channel with an Agent')
+    .option('--json', 'Print structured JSON')
+    .action(async (agentId: string) => {
+      outputJson(await openDirectChannel(await getChannelUserApi(), agentId));
     });
   for (const [name, archived] of [
     ['archive-thread', true],

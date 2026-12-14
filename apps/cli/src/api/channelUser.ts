@@ -11,18 +11,54 @@ interface Mutation<Input, Output> {
   mutate: (input: Input) => Promise<Output>;
 }
 
+export interface ChannelAgentSelectionInput {
+  agentId: string;
+  description?: string;
+  deviceId?: string;
+  name?: string;
+  workingDirectory?: string;
+}
+
+export interface ChannelCreatedMember {
+  agentId?: string | null;
+  description?: string | null;
+  id: string;
+  name?: string | null;
+  status?: string;
+}
+
 /**
  * The ordinary, member-authorised `channel.*` procedures the app itself uses. They take the
- * caller's own login (device login, `LOBEHUB_JWT` user token) and check Channel membership like
- * the app does; a run's operation token is refused there, so a run keeps its own scoped twins.
+ * caller's own login (device login, `LOBEHUB_JWT` user token) or an agent run's `caller:act`
+ * token on the procedures granted under `channel:manage`, and check Channel membership like the
+ * app does.
  */
 export interface ChannelUserApi {
+  addAgent: Mutation<
+    { agent: ChannelAgentSelectionInput; channelId: string; joinProject?: boolean },
+    { data: ChannelCreatedMember; success: boolean }
+  >;
   archiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
+  create: Mutation<
+    {
+      agents?: ChannelAgentSelectionInput[];
+      joinProject?: boolean;
+      projectId?: string;
+      title: string;
+      userIds?: string[];
+    },
+    { data: { channel: ChannelListItem; member: { id: string } }; success: boolean }
+  >;
   detail: Query<
     { before?: number; channelId: string; limit?: number; threadId?: string },
     { data: ChannelDetail }
   >;
   list: Query<void, { data: ChannelListItem[] }>;
+  openDirect: Mutation<
+    { agentId: string; direct?: boolean },
+    { data: string | null; success: boolean }
+  >;
+  removeMember: Mutation<{ channelId: string; memberId: string }, { success: boolean }>;
   unarchiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
 }
 
@@ -205,5 +241,150 @@ export const listOwnThreads = async (
       threadId: thread.id,
       title: thread.title ?? null,
     })),
+  };
+};
+
+/** Active human and Agent members of a Channel, including member UUIDs for `remove-member`. */
+export const listChannelMembers = async (api: ChannelUserApi, channelId: string) => {
+  const { data } = await api.detail.query({ channelId, limit: 1 });
+  return {
+    channel: { id: data.channel.id, title: data.channel.displayTitle },
+    members: data.members
+      .filter((member) => member.status === 'active')
+      .map((member) => ({
+        actorType: member.actorType,
+        agentId: member.agentId,
+        description: member.description,
+        ...(member.environment ? { environment: member.environment } : {}),
+        id: member.id,
+        muted: member.muted ?? false,
+        name:
+          member.actorType === 'agent'
+            ? member.name
+            : (member.userName ?? member.username ?? member.name),
+        role: member.role,
+        userId: member.userId,
+      })),
+  };
+};
+
+/** Create a new group Channel, optionally seeded with initial Agents or people. */
+export const createGroupChannel = async (
+  api: ChannelUserApi,
+  options: {
+    agentIds?: string[];
+    joinProject?: boolean;
+    projectId?: string;
+    title: string;
+    userIds?: string[];
+  },
+) => {
+  const title = options.title.trim();
+  if (!title) throw new Error('Channel title cannot be empty');
+  const agentIds = [...new Set((options.agentIds ?? []).map((id) => id.trim()).filter(Boolean))];
+  const userIds = [...new Set((options.userIds ?? []).map((id) => id.trim()).filter(Boolean))];
+  const { data } = await api.create.mutate({
+    agents: agentIds.map((agentId) => ({ agentId })),
+    ...(options.joinProject ? { joinProject: true } : {}),
+    ...(options.projectId ? { projectId: options.projectId } : {}),
+    title,
+    userIds,
+  });
+  return {
+    agentIds,
+    id: data.channel.id,
+    projectId: data.channel.projectId ?? null,
+    reference: `<#${data.channel.id}>`,
+    title: data.channel.displayTitle ?? data.channel.title,
+    userIds,
+  };
+};
+
+/** Add an Agent to an existing group Channel (idempotent if already an active member). */
+export const addChannelAgent = async (
+  api: ChannelUserApi,
+  options: {
+    agentId: string;
+    channelId: string;
+    description?: string;
+    deviceId?: string;
+    joinProject?: boolean;
+    name?: string;
+    workingDirectory?: string;
+  },
+) => {
+  if (options.workingDirectory && !options.deviceId)
+    throw new Error('--cwd requires --device <deviceId>');
+  const { data } = await api.addAgent.mutate({
+    agent: {
+      agentId: options.agentId,
+      ...(options.description !== undefined ? { description: options.description } : {}),
+      ...(options.deviceId ? { deviceId: options.deviceId } : {}),
+      ...(options.name ? { name: options.name } : {}),
+      ...(options.workingDirectory ? { workingDirectory: options.workingDirectory } : {}),
+    },
+    channelId: options.channelId,
+    ...(options.joinProject ? { joinProject: true } : {}),
+  });
+  return {
+    agentId: data.agentId ?? options.agentId,
+    channelId: options.channelId,
+    memberId: data.id,
+    name: data.name ?? null,
+    status: data.status ?? 'active',
+  };
+};
+
+/** Remove an active member from a group Channel by member UUID, agent ID, or user ID. */
+export const removeChannelMemberBySelector = async (
+  api: ChannelUserApi,
+  options: {
+    agentId?: string;
+    channelId: string;
+    memberId?: string;
+    userId?: string;
+  },
+) => {
+  const selectors = [options.memberId, options.agentId, options.userId].filter(Boolean);
+  if (selectors.length !== 1)
+    throw new Error(
+      'Pass exactly one of --member <memberId>, --agent <agentId>, or --user <userId>',
+    );
+
+  let memberId = options.memberId;
+  if (!memberId) {
+    const { data } = await api.detail.query({ channelId: options.channelId, limit: 1 });
+    const target = data.members.find(
+      (member) =>
+        member.status === 'active' &&
+        (options.agentId
+          ? member.actorType === 'agent' && member.agentId === options.agentId
+          : member.actorType === 'user' && member.userId === options.userId),
+    );
+    if (!target) {
+      const targetDesc = options.agentId ? `agent ${options.agentId}` : `user ${options.userId}`;
+      throw new Error(`Active ${targetDesc} not found in channel ${options.channelId}`);
+    }
+    memberId = target.id;
+  }
+
+  await api.removeMember.mutate({ channelId: options.channelId, memberId });
+  return {
+    ...(options.agentId ? { agentId: options.agentId } : {}),
+    channelId: options.channelId,
+    memberId,
+    removed: true,
+    ...(options.userId ? { userId: options.userId } : {}),
+  };
+};
+
+/** Open (or reuse) the caller's direct conversation Channel with an Agent. */
+export const openDirectChannel = async (api: ChannelUserApi, agentId: string) => {
+  const { data: channelId } = await api.openDirect.mutate({ agentId, direct: true });
+  if (!channelId) throw new Error(`Direct conversation with agent ${agentId} could not be opened`);
+  return {
+    agentId,
+    channelId,
+    reference: `<#${channelId}>`,
   };
 };
