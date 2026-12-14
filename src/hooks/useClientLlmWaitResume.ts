@@ -15,12 +15,12 @@ import { useUserStore } from '@/store/user';
  * only the user's device can reach, started while no LobeHub client was open.
  * Checked on entry, after the provider list this client can run is known, then
  * polled while the app stays open — a run can park long after this client
- * started. The poll backs off while nothing is waiting (30 s up to 2 min, well
- * inside the 10 min wait window) and resets once a wait shows up. Runs for
+ * started. The poll backs off while nothing is waiting (5 s up to 15 s, well
+ * inside the 60 s wait window) and resets once a wait shows up. Runs for
  * providers this client cannot reach are left for another device.
  */
-export const CLIENT_LLM_WAIT_POLL_MIN_MS = 30_000;
-export const CLIENT_LLM_WAIT_POLL_MAX_MS = 120_000;
+export const CLIENT_LLM_WAIT_POLL_MIN_MS = 5000;
+export const CLIENT_LLM_WAIT_POLL_MAX_MS = 15_000;
 
 /** Next poll delay after `idlePolls` consecutive polls that found nothing. */
 export const clientLlmWaitPollInterval = (idlePolls: number) =>

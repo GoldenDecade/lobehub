@@ -103,13 +103,40 @@ describe('useClientLlmWaitResume', () => {
 
     expect(continueClientLlmWait).not.toHaveBeenCalled();
   });
+
+  it('still picks up a newly parked run within the 60s wait window after backing off to max idle interval', async () => {
+    const parked = { operationId: 'op-4', provider: 'lmstudio', topicId: 'tpc-4' };
+    listClientLlmWaits.mockResolvedValue([]);
+
+    renderHook(() => useClientLlmWaitResume(), { wrapper });
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+
+    // Drive the poller through several idle polls so it reaches its max backoff interval.
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(clientLlmWaitPollInterval(i));
+      await flush();
+    }
+    const callsBeforePark = listClientLlmWaits.mock.calls.length;
+
+    // A background run (e.g. channel mention) now parks with the server's 60s default wait window.
+    listClientLlmWaits.mockResolvedValue([parked]);
+    await vi.advanceTimersByTimeAsync(59_000);
+    await flush();
+
+    expect(listClientLlmWaits.mock.calls.length).toBeGreaterThan(callsBeforePark);
+    expect(continueClientLlmWait).toHaveBeenCalledWith(parked);
+  });
 });
 
 describe('clientLlmWaitPollInterval', () => {
-  it('backs off while nothing waits, capped well inside the wait window', () => {
+  it('backs off while nothing waits, capped well inside the 60s server wait window', () => {
     expect(clientLlmWaitPollInterval(0)).toBe(CLIENT_LLM_WAIT_POLL_MIN_MS);
     expect(clientLlmWaitPollInterval(1)).toBe(CLIENT_LLM_WAIT_POLL_MIN_MS * 2);
     expect(clientLlmWaitPollInterval(10)).toBe(CLIENT_LLM_WAIT_POLL_MAX_MS);
     expect(clientLlmWaitPollInterval(-1)).toBe(CLIENT_LLM_WAIT_POLL_MIN_MS);
+    // Must stay well below DEFAULT_LLM_RELAY_CLIENT_WAIT_MS (60s) so an idle client
+    // cannot miss a parked run even with reconnect overhead or one transient poll error.
+    expect(CLIENT_LLM_WAIT_POLL_MAX_MS).toBeLessThanOrEqual(30_000);
   });
 });
