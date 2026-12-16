@@ -1,4 +1,9 @@
-import type { ChannelDetail, ChannelListItem, ChannelThreadStatus } from '@lobechat/types';
+import type {
+  ChannelDetail,
+  ChannelListItem,
+  ChannelRenamedThread,
+  ChannelThreadStatus,
+} from '@lobechat/types';
 
 import { type AnyProcedure, wrapChannelApi } from './channel';
 import { getTrpcClient } from './client';
@@ -59,6 +64,10 @@ export interface ChannelUserApi {
     { data: string | null; success: boolean }
   >;
   removeMember: Mutation<{ channelId: string; memberId: string }, { success: boolean }>;
+  renameThread: Mutation<
+    { channelId: string; threadId: string; title: string },
+    { data: ChannelRenamedThread; success: boolean }
+  >;
   unarchiveThread: Mutation<{ channelId: string; threadId: string }, { success: boolean }>;
 }
 

@@ -1,7 +1,9 @@
 import type { ListProjectSkillsResult } from '@lobechat/electron-client-ipc';
+import { useEffect } from 'react';
 
 import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/replica';
 import { projectSkillService } from '@/services/projectSkill';
+import { useIsDeviceRpcEnabled } from '@/store/device';
 import { type StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -48,13 +50,28 @@ export class ProjectSkillsActionImpl {
     workingDirectory: string | undefined,
     deviceId?: string,
     agentType?: string,
-  ): ReplicaSyncResult =>
-    this.#skills.useSync(workingDirectory ? { agentType, deviceId, workingDirectory } : null, {
-      // Revalidate on focus so newly installed CLI skills or updated plugins
-      // surface without restarting the desktop app; dedupingInterval bounds disk scans.
-      dedupingInterval: 10_000,
-      revalidateOnFocus: true,
-    });
+  ): ReplicaSyncResult => {
+    const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
+
+    // `useSync(..., { enabled: false })` skips both storage hydration and network
+    // sync. Hydrate persisted scans explicitly while offline so cached skills
+    // still paint without firing remote RPCs.
+    useEffect(() => {
+      if (!workingDirectory || rpcEnabled) return;
+      void this.#skills.hydrate({ agentType, deviceId, workingDirectory });
+    }, [agentType, deviceId, rpcEnabled, workingDirectory]);
+
+    return this.#skills.useSync(
+      workingDirectory ? { agentType, deviceId, workingDirectory } : null,
+      {
+        // Revalidate on focus so newly installed CLI skills or updated plugins
+        // surface without restarting the desktop app; dedupingInterval bounds disk scans.
+        dedupingInterval: 10_000,
+        enabled: rpcEnabled,
+        revalidateOnFocus: rpcEnabled,
+      },
+    );
+  };
 }
 
 export type ProjectSkillsAction = Pick<ProjectSkillsActionImpl, keyof ProjectSkillsActionImpl>;

@@ -2,6 +2,7 @@ import type { ListProjectSkillsResult, ProjectSkillItem } from '@lobechat/electr
 import { useCallback, useMemo } from 'react';
 
 import { useChatStore } from '@/store/chat';
+import { useIsDeviceRpcEnabled } from '@/store/device';
 import { useToolStore } from '@/store/tool';
 import { projectSkillsSelectors } from '@/store/tool/selectors';
 
@@ -42,6 +43,7 @@ export const useProjectSkills = (
   agentType?: string,
 ): UseProjectSkillsResult => {
   const openLocalFile = useChatStore((s) => s.openLocalFile);
+  const rpcEnabled = useIsDeviceRpcEnabled(deviceId);
 
   const { error, revalidate } = useToolStore((s) => s.useFetchProjectSkills)(
     workingDirectory,
@@ -53,7 +55,7 @@ export const useProjectSkills = (
   const data = useToolStore(
     projectSkillsSelectors.getProjectSkills(workingDirectory, deviceId, agentType),
   );
-  const isLoading = !!workingDirectory && !data && !error;
+  const isLoading = rpcEnabled && !!workingDirectory && !data && !error;
 
   // listProjectSkills approves per-skill preview roots. Fall back to the
   // requested workingDirectory while the scan is in flight or when reading
