@@ -3960,6 +3960,19 @@ export default {
     'You can continue chatting in this topic once its history finishes copying',
   'thread.subagentReadOnlyHint':
     'SubAgent conversations are read-only — execution is driven by the parent agent.',
+  'terminalPanel.script.choose': 'Choose a connected device',
+  'terminalPanel.script.directory': 'Working directory',
+  'terminalPanel.script.failed':
+    'Could not confirm execution. Check the terminal before running again.',
+  'terminalPanel.script.home': 'Home directory',
+  'terminalPanel.script.local': 'Run on this computer',
+  'terminalPanel.script.offline': 'Connect your own device with terminal support to continue.',
+  'terminalPanel.script.remote': 'Run on device',
+  'terminalPanel.script.run': 'Run',
+  'terminalPanel.script.unsupported':
+    'This shell or working directory is unavailable. The script was not sent.',
+  'terminalPanel.script.warning':
+    'Review the entire script. It can change files and settings on this computer.',
   'terminalPanel.close': 'Close terminal panel',
   'terminalPanel.closeOtherTabs': 'Close other terminals',
   'terminalPanel.closePane': 'Close pane',
@@ -4407,6 +4420,7 @@ export default {
   'workingPanel.overview.empty':
     'Workspace activity and outputs will appear here as the agent works.',
   'workingPanel.overview.emptyTitle': 'Ready to work',
+  'workingPanel.overview.deviceDetail': 'Device details',
   'workingPanel.overview.deviceError': 'Could not load the device status',
   'workingPanel.overview.environmentError': 'Could not load the repository status',
   'workingPanel.overview.execution.device': 'Connected device',

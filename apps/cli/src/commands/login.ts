@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import type { Command } from 'commander';
 
+import { cliFetch } from '../api/fetch';
 import { getUserIdFromApiKey } from '../auth/apiKey';
 import { saveCredentials } from '../auth/credentials';
 import { parseJwtSub } from '../auth/resolveToken';
@@ -111,7 +112,7 @@ export function registerLoginCommand(program: Command) {
       } else {
         // Step 1: Request device code
         try {
-          const res = await fetch(`${serverUrl}/oidc/device/auth`, {
+          const res = await cliFetch(`${serverUrl}/oidc/device/auth`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               resource: 'urn:lobehub:chat',
@@ -166,7 +167,7 @@ export function registerLoginCommand(program: Command) {
         await sleep(pollInterval);
 
         try {
-          const res = await fetch(`${serverUrl}/oidc/token`, {
+          const res = await cliFetch(`${serverUrl}/oidc/token`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               device_code: deviceAuth.device_code,

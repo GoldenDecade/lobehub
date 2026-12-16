@@ -23,6 +23,7 @@ import { createLambdaClient } from '../../api/client';
 import { scheduleProactiveRefresh } from '../../auth/proactiveRefresh';
 import { resolveToken } from '../../auth/resolveToken';
 import { CLI_API_KEY_ENV } from '../../constants/auth';
+import { CLI_USER_AGENT } from '../../constants/clientIdentity';
 import {
   CLI_CONNECT_SERVICE_NAME,
   CLI_DISPLAY_NAME,
@@ -499,6 +500,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
   const client = new GatewayClient({
     channel,
+    clientVersion: cliVersion,
     connectionId: loadOrCreateConnectionId(),
     deviceId,
     gatewayUrl: resolvedGatewayUrl,
@@ -507,6 +509,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     serverUrl: auth.serverUrl,
     token: connectToken,
     tokenType: connectTokenType,
+    userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
   });
@@ -805,6 +808,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
 
     const wsClient = new GatewayClient({
       channel,
+      clientVersion: cliVersion,
       connectionId: loadOrCreateConnectionId(),
       deviceId: wsIdentity.deviceId,
       gatewayUrl: resolvedGatewayUrl,
@@ -813,6 +817,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       serverUrl: auth.serverUrl,
       token: initialToken,
       tokenType: 'jwt',
+      userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
     });
