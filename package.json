@@ -31,6 +31,7 @@
     "./src/spa/entry.desktop.tsx",
     "./src/spa/entry.mobile.tsx",
     "./src/spa/entry.popup.tsx",
+    "./src/spa/entry.stream.tsx",
     "./src/spa/entry.web.tsx"
   ],
   "workspaces": [
@@ -344,7 +345,7 @@
     "@lobechat/utils": "workspace:*",
     "@lobechat/web-crawler": "workspace:*",
     "@lobechat/widget-spec": "workspace:*",
-    "@lobehub/a2ui": "^1.7.1",
+    "@lobehub/a2ui": "^1.11.0",
     "@lobehub/analytics": "^1.6.4",
     "@lobehub/charts": "^6.3.1",
     "@lobehub/desktop-ipc-typings": "workspace:*",

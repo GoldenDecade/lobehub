@@ -312,9 +312,9 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'image',
   'community',
   'favorites',
-  'recents',
   'project',
   'agent',
+  'recents',
   'channels',
   SIDEBAR_SPACER_ID,
 ];
@@ -322,9 +322,9 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
 /** Items that must stay contiguous in the sidebar list (accordion block). */
 export const SIDEBAR_ACCORDION_KEYS = new Set([
   'favorites',
-  'recents',
   'project',
   'agent',
+  'recents',
   'channels',
 ]);
 
