@@ -756,7 +756,7 @@ export const INITIAL_STATUS = {
   agentPageSize: 5,
   privateAgentPageSize: 5,
   chatInputHeight: 64,
-  recentPageSize: 5,
+  recentPageSize: 10,
   taskListViewOptions: {
     groupBy: 'status',
     nestedSubTasks: true,
@@ -892,6 +892,10 @@ export const createInitialSystemStatus = (): SystemStatus => {
       typeof persistedStatus.leftPanelWidth === 'number'
         ? persistedStatus.leftPanelWidth
         : INITIAL_STATUS.leftPanelWidth,
+    recentPageSize:
+      typeof persistedStatus.recentPageSize === 'number'
+        ? persistedStatus.recentPageSize
+        : INITIAL_STATUS.recentPageSize,
     showHomePortrait:
       typeof persistedStatus.showHomePortrait === 'boolean'
         ? persistedStatus.showHomePortrait
