@@ -307,6 +307,13 @@ export default class RemoteServerConfigCtr extends ControllerModule {
    * Get decrypted access token
    */
   async getAccessToken(): Promise<string | null> {
+    // Wait for an in-flight token refresh so callers (e.g. startup backend proxy requests)
+    // do not read and send an expired token while rotation is already underway.
+    if (this.refreshPromise) {
+      logger.debug('Waiting for in-flight token refresh before returning access token');
+      await this.refreshPromise.catch(() => {});
+    }
+
     // Try loading from memory first
     if (!this.encryptedAccessToken) {
       logger.debug('Access token not in memory, trying to load from store...');

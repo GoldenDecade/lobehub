@@ -260,7 +260,7 @@ export class BackendProxyProtocolManager {
     if (!rewrittenUrl) return null;
 
     const headers = new Headers(request.headers);
-    const token = await context.getAccessToken();
+    let token = await context.getAccessToken();
     if (token) {
       headers.set('Oidc-Auth', token);
     }
@@ -281,17 +281,55 @@ export class BackendProxyProtocolManager {
       }
     }
 
-    let upstreamResponse: Response;
-    this.pendingUpstream += 1;
-    try {
-      upstreamResponse = await netFetch(rewrittenUrl, requestInit);
-    } catch (error) {
-      // Drop this request from the gauge before snapshotting it: it has already
-      // settled (in failure), so counting it would report `pendingUpstream=1` for
-      // a lone failure with nothing else in flight — an inflation that reads like
-      // the very backlog the gauge exists to detect.
-      this.pendingUpstream -= 1;
+    const sendUpstream = async (init: RequestInit & { duplex?: 'half' }) => {
+      this.pendingUpstream += 1;
+      try {
+        const res = await netFetch(rewrittenUrl, init);
+        this.pendingUpstream -= 1;
+        return res;
+      } catch (error) {
+        // Drop this request from the gauge before snapshotting it: it has already
+        // settled (in failure), so counting it would report `pendingUpstream=1` for
+        // a lone failure with nothing else in flight — an inflation that reads like
+        // the very backlog the gauge exists to detect.
+        this.pendingUpstream -= 1;
+        throw error;
+      }
+    };
 
+    let upstreamResponse: Response;
+    let authRequired = false;
+    let tokenSuperseded = false;
+    try {
+      upstreamResponse = await sendUpstream(requestInit);
+      authRequired = upstreamResponse.headers.get(AUTH_REQUIRED_HEADER) === 'true';
+
+      // If a request left with an older token right before rotation landed, avoid
+      // returning a spurious 401 on idempotent reads or popping the re-auth modal
+      // for a token that has already been replaced.
+      if (authRequired && token) {
+        const latestToken = await context.getAccessToken().catch(() => null);
+        if (latestToken && latestToken !== token) {
+          tokenSuperseded = true;
+          if (request.method === 'GET' || request.method === 'HEAD') {
+            // Release the stale response body so it does not pin an HTTP/1.1 socket.
+            void upstreamResponse.body?.cancel().catch(() => {});
+            token = latestToken;
+            tokenSuperseded = false;
+            const retryHeaders = new Headers(headers);
+            retryHeaders.set('Oidc-Auth', latestToken);
+            this.logger.info(
+              `${logPrefix} retrying ${request.method} ${rewrittenUrl} once after token rotation`,
+            );
+            upstreamResponse = await sendUpstream({
+              ...requestInit,
+              headers: retryHeaders,
+            });
+            authRequired = upstreamResponse.headers.get(AUTH_REQUIRED_HEADER) === 'true';
+          }
+        }
+      }
+    } catch (error) {
       // The Chromium error (net::ERR_*) is the whole diagnosis — carry it into
       // the log, the body, and a header so it is readable from DevTools without
       // a debug build.
@@ -324,10 +362,6 @@ export class BackendProxyProtocolManager {
         statusText: 'Internal Server Error',
       });
     }
-    // Headers are in: this request is no longer *pending*. The failure path above
-    // already decremented, so this must not run in a `finally` (that would double
-    // count and drive the gauge negative).
-    this.pendingUpstream -= 1;
 
     const responseHeaders = new Headers(upstreamResponse.headers);
     const allowOrigin = request.headers.get('Origin') || undefined;
@@ -349,7 +383,6 @@ export class BackendProxyProtocolManager {
     // Batched tRPC responses can use HTTP 207 when calls mix success (200) and UNAUTHORIZED (401);
     // checking only status === 401 misses that case and the login modal never opens.
     // Other failures keep 401 without this header (e.g., invalid API keys) and must not notify here.
-    const authRequired = upstreamResponse.headers.get(AUTH_REQUIRED_HEADER) === 'true';
     const isAuthStatus = upstreamResponse.status === 401 || upstreamResponse.status === 403;
     if (authRequired || isAuthStatus) {
       const pathTag = (() => {
@@ -378,6 +411,7 @@ export class BackendProxyProtocolManager {
         `authRequired=${authRequired}`,
         describeJwtClaims(token),
       ];
+      if (tokenSuperseded) parts.push('tokenSuperseded=true');
       if (authFailure) parts.push(`authFailure=${authFailure}`);
       if (wwwAuth) parts.push(`wwwAuth=${wwwAuth}`);
       if (bodySnippet) parts.push(`body=${bodySnippet}`);
@@ -386,7 +420,7 @@ export class BackendProxyProtocolManager {
       // the ones that open the re-login modal: a 401 without X-Auth-Required is
       // exactly the case that was previously invisible in user-supplied logs.
       this.logger.info(`${logPrefix} auth response ${reason}`);
-      if (authRequired) this.notifyAuthorizationRequired(reason);
+      if (authRequired && !tokenSuperseded) this.notifyAuthorizationRequired(reason);
     }
 
     return new Response(

@@ -414,6 +414,51 @@ describe('RemoteServerConfigCtr', () => {
 
       expect(result).toBeNull();
     });
+
+    it('should wait for an in-flight token refresh and return the rotated token', async () => {
+      const { safeStorage } = await import('electron');
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+      vi.mocked(safeStorage.decryptString).mockImplementation((buffer: Buffer) =>
+        buffer.toString(),
+      );
+
+      mockStoreManager.get.mockImplementation((key) => {
+        if (key === 'dataSyncConfig') {
+          return {
+            active: true,
+            remoteServerUrl: 'https://server.com',
+            storageMode: 'selfHost',
+          };
+        }
+        return null;
+      });
+
+      await controller.saveTokens('expired-access', 'old-refresh');
+
+      let resolveRefresh: (value: any) => void;
+      mockFetch.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+
+      const refreshPromise = controller.refreshAccessToken();
+      const tokenPromise = controller.getAccessToken();
+
+      resolveRefresh!({
+        json: () =>
+          Promise.resolve({
+            access_token: 'rotated-access',
+            expires_in: 3600,
+            refresh_token: 'rotated-refresh',
+          }),
+        ok: true,
+      });
+
+      const [refreshResult, accessToken] = await Promise.all([refreshPromise, tokenPromise]);
+      expect(refreshResult.success).toBe(true);
+      expect(accessToken).toBe('rotated-access');
+    });
   });
 
   describe('getRefreshToken', () => {

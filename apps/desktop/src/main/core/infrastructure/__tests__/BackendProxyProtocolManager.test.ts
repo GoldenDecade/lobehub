@@ -571,5 +571,143 @@ describe('BackendProxyProtocolManager', () => {
         errorType: 'RemoteServerTimeout',
       });
     });
+
+    it('retries an idempotent GET once when a 401 arrives after token rotation', async () => {
+      vi.useFakeTimers();
+      const send = vi.fn();
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+        { isDestroyed: () => false, webContents: { send } },
+      ] as any);
+
+      const manager = new BackendProxyProtocolManager();
+      const session = {} as any;
+      let currentToken = 'expired-token';
+
+      const fetchMock = vi.fn<FetchMock>(async (_input, init) => {
+        const sentToken = new Headers(init?.headers).get('Oidc-Auth');
+        if (sentToken === 'expired-token') {
+          currentToken = 'fresh-token';
+          return new Response('unauthorized', {
+            headers: new Headers({ [AUTH_REQUIRED_HEADER]: 'true' }),
+            status: 401,
+            statusText: 'Unauthorized',
+          });
+        }
+        return new Response('user-state-ok', { status: 200 });
+      });
+      vi.stubGlobal('fetch', fetchMock as any);
+
+      manager.registerWithRemoteBaseUrl(session, {
+        getAccessToken: async () => currentToken,
+        getRemoteBaseUrl: async () => 'https://remote.example.com',
+      });
+
+      const response = await manager.proxy(
+        {
+          headers: new Headers(),
+          method: 'GET',
+          url: 'app://renderer/trpc/lambda/user.getUserState',
+        } as any,
+        session,
+      );
+
+      expect(response!.status).toBe(200);
+      expect(await response!.text()).toBe('user-state-ok');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Oidc-Auth')).toBe(
+        'expired-token',
+      );
+      expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Oidc-Auth')).toBe('fresh-token');
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('suppresses authorizationRequired on POST 401 when the token already rotated', async () => {
+      vi.useFakeTimers();
+      const send = vi.fn();
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+        { isDestroyed: () => false, webContents: { send } },
+      ] as any);
+
+      const manager = new BackendProxyProtocolManager();
+      const session = {} as any;
+      let currentToken = 'expired-token';
+
+      const fetchMock = vi.fn<FetchMock>(async () => {
+        currentToken = 'fresh-token';
+        return new Response('unauthorized', {
+          headers: new Headers({ [AUTH_REQUIRED_HEADER]: 'true' }),
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock as any);
+
+      manager.registerWithRemoteBaseUrl(session, {
+        getAccessToken: async () => currentToken,
+        getRemoteBaseUrl: async () => 'https://remote.example.com',
+      });
+
+      const response = await manager.proxy(
+        {
+          headers: new Headers(),
+          method: 'POST',
+          url: 'app://renderer/trpc/lambda/user.updatePreference',
+        } as any,
+        session,
+      );
+
+      expect(response!.status).toBe(401);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('broadcasts authorizationRequired when the post-rotation GET retry still gets 401', async () => {
+      vi.useFakeTimers();
+      const send = vi.fn();
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+        { isDestroyed: () => false, webContents: { send } },
+      ] as any);
+
+      const manager = new BackendProxyProtocolManager();
+      const session = {} as any;
+      let currentToken = 'expired-token';
+
+      const fetchMock = vi.fn<FetchMock>(async () => {
+        currentToken = 'also-invalid-token';
+        return new Response('unauthorized', {
+          headers: new Headers({ [AUTH_REQUIRED_HEADER]: 'true' }),
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock as any);
+
+      manager.registerWithRemoteBaseUrl(session, {
+        getAccessToken: async () => currentToken,
+        getRemoteBaseUrl: async () => 'https://remote.example.com',
+      });
+
+      const response = await manager.proxy(
+        {
+          headers: new Headers(),
+          method: 'GET',
+          url: 'app://renderer/trpc/lambda/user.getUserState',
+        } as any,
+        session,
+      );
+
+      expect(response!.status).toBe(401);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(send).toHaveBeenCalledWith(
+        'authorizationRequired',
+        expect.objectContaining({ reason: expect.stringContaining('status=401') }),
+      );
+    });
   });
 });
