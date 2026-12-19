@@ -1030,6 +1030,9 @@ export type DeviceAppUpdateStateResult =
 export type DeviceAppUpdateInstallResult =
   { status: 'ok'; targetVersion: string } | { message: string; status: DeviceAppUpdateFailure };
 
+export type DeviceAppRestartResult =
+  { status: 'ok' } | { message: string; status: DeviceAppUpdateFailure };
+
 // ─── Interactive terminal (PTY) ───
 //
 // Server-side mirror of `@lobechat/device-control`'s terminal types. An

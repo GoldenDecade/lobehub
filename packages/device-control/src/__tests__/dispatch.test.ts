@@ -298,6 +298,7 @@ describe('executeDeviceRpc', () => {
         checkAppUpdate: vi.fn(async () => ({ ...state, stage: 'checking' as const })),
         getAppUpdateState: vi.fn(async () => state),
         installAppUpdate: vi.fn(async () => ({ targetVersion: '2.2.0' })),
+        restartApp: vi.fn(async () => ({ restarting: true as const })),
       };
 
       await expect(executeDeviceRpc('getAppUpdateState', undefined, deps)).resolves.toEqual(state);
@@ -307,9 +308,12 @@ describe('executeDeviceRpc', () => {
       await expect(executeDeviceRpc('installAppUpdate', undefined, deps)).resolves.toEqual({
         targetVersion: '2.2.0',
       });
+      await expect(executeDeviceRpc('restartApp', undefined, deps)).resolves.toEqual({
+        restarting: true,
+      });
     });
 
-    it.each(['getAppUpdateState', 'checkAppUpdate', 'installAppUpdate'])(
+    it.each(['getAppUpdateState', 'checkAppUpdate', 'installAppUpdate', 'restartApp'])(
       'rejects %s with a stable reason on a host that cannot update itself',
       async (method) => {
         await expect(executeDeviceRpc(method, undefined, makeDeps())).rejects.toThrow(
@@ -1049,6 +1053,7 @@ describe('deviceRpcClients', () => {
     'getAppUpdateState',
     'checkAppUpdate',
     'installAppUpdate',
+    'restartApp',
   ];
   const cliOnly = [
     'getCliUpdateState',
