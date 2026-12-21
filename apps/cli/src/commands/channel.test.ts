@@ -1,3 +1,7 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { TRPCClientError } from '@trpc/client';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,44 +20,38 @@ const historyMessage = {
 };
 
 const {
-  addAgent,
   archiveThread,
-  create,
   postAsAgent,
   postMessage,
+  requestDecisions,
   startThread,
   detail,
   hasOperationToken,
   list,
   listChannels,
   listThreads,
-  openDirect,
   readMessages,
   readMessage,
   react,
-  removeMember,
   renameThread,
   sendMessage,
   setThreadTitle,
   unarchiveThread,
   output,
 } = vi.hoisted(() => ({
-  addAgent: vi.fn(),
   archiveThread: vi.fn(),
-  create: vi.fn(),
   postAsAgent: vi.fn(),
   postMessage: vi.fn(),
+  requestDecisions: vi.fn(),
   startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
   list: vi.fn(),
   listChannels: vi.fn(),
   listThreads: vi.fn(),
-  openDirect: vi.fn(),
   readMessages: vi.fn(),
   readMessage: vi.fn(),
   react: vi.fn(),
-  removeMember: vi.fn(),
   renameThread: vi.fn(),
   sendMessage: vi.fn(),
   setThreadTitle: vi.fn(),
@@ -69,16 +67,13 @@ vi.mock('./goal/reads', () => ({
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
-      addAgent: { mutate: addAgent },
       archiveThread: { mutate: archiveThread },
-      create: { mutate: create },
       postAsAgent: { mutate: postAsAgent },
       postMessage: { mutate: postMessage },
+      requestDecisions: { mutate: requestDecisions },
       startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
-      openDirect: { mutate: openDirect },
-      removeMember: { mutate: removeMember },
       unarchiveThread: { mutate: unarchiveThread },
       listChannels: { query: listChannels },
       listThreads: { query: listThreads },
@@ -204,6 +199,48 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
   });
+  it('reads another Channel by --channel within the run, since its token is refused on member routes', async () => {
+    readMessages.mockResolvedValue({ cutoffSequence: 9, messages: [], nextBeforeSequence: null });
+    await run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_dataset']);
+    expect(readMessages).toHaveBeenCalledWith({
+      beforeSequence: undefined,
+      channelId: 'chn_console',
+      limit: undefined,
+      threadId: 'cht_dataset',
+    });
+    expect(detail).not.toHaveBeenCalled();
+
+    readMessage.mockResolvedValue({ message: historyMessage, nextOffset: null, offset: 0 });
+    await run(['channel', 'message', 'message-id', '--channel', 'chn_console']);
+    expect(readMessage).toHaveBeenCalledWith({
+      channelId: 'chn_console',
+      messageId: 'message-id',
+      offset: undefined,
+      threadId: undefined,
+    });
+
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--exchange', 'chn_pair']),
+    ).rejects.toThrow('Pass either --channel or --exchange, not both');
+  });
+  it('points a Thread the run’s Channel lacks at --channel, not at another workspace', async () => {
+    readMessages.mockRejectedValue(
+      TRPCClientError.from({
+        error: {
+          code: -32004,
+          data: { code: 'NOT_FOUND', httpStatus: 404 },
+          message: 'Thread not found',
+        },
+      }),
+    );
+    await expect(run(['channel', 'history', '--thread', 'cht_elsewhere'])).rejects.toThrow(
+      'Thread cht_elsewhere is not in this Channel. To read a Thread of another Channel you and your requester are both in, pass --channel <channelId>',
+    );
+    // Not found in the Channel it named is the server's answer as it is.
+    await expect(
+      run(['channel', 'history', '--channel', 'chn_console', '--thread', 'cht_elsewhere']),
+    ).rejects.toThrow('Thread not found');
+  });
   it('surfaces denied reads without retrying under another credential', async () => {
     readMessages.mockRejectedValue(new Error('Operation has already ended'));
     await expect(run(['channel', 'history'])).rejects.toThrow('Operation has already ended');
@@ -304,6 +341,30 @@ describe('Channel CLI', () => {
       threadId: undefined,
     });
     expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  it('puts a round of decisions from a JSON file as one card', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lh-decide-'));
+    const file = path.join(dir, 'items.json');
+    const items = {
+      items: [
+        { kind: 'decide', title: 'Merge #24765?' },
+        { instruction: 'Close it with a note', kind: 'execute', title: 'Close #24744' },
+      ],
+      title: 'Patrol round',
+    };
+    await writeFile(file, JSON.stringify(items));
+    const posted = { items: [], messageId: 'msg-1' };
+    requestDecisions.mockResolvedValue(posted);
+
+    await run(['channel', 'decide', '--file', file, '--request-key', 'retry-1']);
+    expect(requestDecisions).toHaveBeenCalledWith({ ...items, requestKey: 'retry-1' });
+    expect(output).toHaveBeenCalledWith(posted);
+
+    await writeFile(file, '{ not json');
+    await expect(run(['channel', 'decide', '--file', file])).rejects.toThrow(
+      'Cannot read the decisions file',
+    );
   });
 
   it('posts once when a run repeats the same post without --request-key', async () => {
@@ -840,347 +901,5 @@ describe('Channel CLI', () => {
     unarchiveThread.mockResolvedValue({ success: true });
     await run(['channel', 'unarchive-thread', 'cht_a', '--channel', 'chn_b']);
     expect(unarchiveThread).toHaveBeenCalledWith({ channelId: 'chn_b', threadId: 'cht_a' });
-  });
-
-  describe('channel management commands', () => {
-    const fakeJwt = (payload: Record<string, unknown>) =>
-      `hdr.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
-
-    it('lists Channels through channel.list when an operation token lacks channel:message', async () => {
-      vi.stubEnv(
-        'LOBEHUB_JWT',
-        fakeJwt({ capabilities: ['caller:act', 'hetero:ingest'], purpose: 'hetero-operation' }),
-      );
-      try {
-        list.mockResolvedValue({
-          data: [
-            {
-              agentId: null,
-              agentIds: ['agt_1'],
-              displayTitle: 'market',
-              id: 'chn_S5ezZpbeYwXZ',
-              lastMessage: null,
-            },
-          ],
-        });
-        await run(['channel', 'list', '--query', 'mar', '--json']);
-        expect(listChannels).not.toHaveBeenCalled();
-        expect(list).toHaveBeenCalledTimes(1);
-        expect(output).toHaveBeenCalledWith({
-          channels: [
-            {
-              agentIds: ['agt_1'],
-              id: 'chn_S5ezZpbeYwXZ',
-              lastMessageAt: null,
-              title: 'market',
-            },
-          ],
-          hasMore: false,
-        });
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    });
-
-    it('keeps channel.listChannels when an operation token carries channel:message', async () => {
-      vi.stubEnv(
-        'LOBEHUB_JWT',
-        fakeJwt({
-          capabilities: ['caller:act', 'channel:read', 'channel:message'],
-          purpose: 'hetero-operation',
-        }),
-      );
-      try {
-        const page = { channels: [{ id: 'chn_S5ezZpbeYwXZ', title: 'market' }], hasMore: false };
-        listChannels.mockResolvedValue(page);
-        await run(['channel', 'list', '--json']);
-        expect(listChannels).toHaveBeenCalledTimes(1);
-        expect(list).not.toHaveBeenCalled();
-        expect(output).toHaveBeenCalledWith(page);
-      } finally {
-        vi.unstubAllEnvs();
-      }
-    });
-
-    it('lists active members of a Channel', async () => {
-      detail.mockResolvedValue({
-        data: {
-          channel: { displayTitle: 'market', id: 'chn_S5ezZpbeYwXZ' },
-          members: [
-            {
-              actorType: 'user',
-              agentId: null,
-              description: null,
-              id: 'mem-user',
-              name: null,
-              role: 'owner',
-              status: 'active',
-              userId: 'user-1',
-              userName: 'wangqiang',
-              username: 'wq',
-            },
-            {
-              actorType: 'agent',
-              agentId: 'agt_ops',
-              description: 'HA specialist',
-              environment: { deviceId: 'dev-1', deviceName: 'mac-gs', workingDirectory: '/repo' },
-              id: 'mem-agent',
-              muted: true,
-              name: 'ops-ha-gs',
-              role: null,
-              status: 'active',
-              userId: null,
-              userName: null,
-              username: null,
-            },
-            {
-              actorType: 'agent',
-              agentId: 'agt_removed',
-              description: null,
-              id: 'mem-old',
-              name: 'old-agent',
-              role: null,
-              status: 'removed',
-              userId: null,
-              userName: null,
-              username: null,
-            },
-          ],
-        },
-      });
-
-      await run(['channel', 'members', 'chn_S5ezZpbeYwXZ', '--json']);
-      expect(detail).toHaveBeenCalledWith({ channelId: 'chn_S5ezZpbeYwXZ', limit: 1 });
-      expect(output).toHaveBeenCalledWith({
-        channel: { id: 'chn_S5ezZpbeYwXZ', title: 'market' },
-        members: [
-          {
-            actorType: 'user',
-            agentId: null,
-            description: null,
-            id: 'mem-user',
-            muted: false,
-            name: 'wangqiang',
-            role: 'owner',
-            userId: 'user-1',
-          },
-          {
-            actorType: 'agent',
-            agentId: 'agt_ops',
-            description: 'HA specialist',
-            environment: { deviceId: 'dev-1', deviceName: 'mac-gs', workingDirectory: '/repo' },
-            id: 'mem-agent',
-            muted: true,
-            name: 'ops-ha-gs',
-            role: null,
-            userId: null,
-          },
-        ],
-      });
-    });
-
-    it('creates a group Channel with repeatable --agent and --user options', async () => {
-      create.mockResolvedValue({
-        data: {
-          channel: {
-            displayTitle: 'release-war-room',
-            id: 'chn_NewGroup0001',
-            projectId: 'pro_1',
-            title: 'release-war-room',
-          },
-          member: { id: 'mem-owner' },
-        },
-        success: true,
-      });
-
-      await run([
-        'channel',
-        'create',
-        '--title',
-        'release-war-room',
-        '--agent',
-        'agt_1',
-        '--agent',
-        'agt_2',
-        '--agent',
-        'agt_1',
-        '--user',
-        'usr_2',
-        '--project',
-        'pro_1',
-        '--join-project',
-        '--json',
-      ]);
-
-      expect(create).toHaveBeenCalledWith({
-        agents: [{ agentId: 'agt_1' }, { agentId: 'agt_2' }],
-        joinProject: true,
-        projectId: 'pro_1',
-        title: 'release-war-room',
-        userIds: ['usr_2'],
-      });
-      expect(output).toHaveBeenCalledWith({
-        agentIds: ['agt_1', 'agt_2'],
-        id: 'chn_NewGroup0001',
-        projectId: 'pro_1',
-        reference: '<#chn_NewGroup0001>',
-        title: 'release-war-room',
-        userIds: ['usr_2'],
-      });
-    });
-
-    it('adds an Agent to a group Channel and rejects --cwd without --device', async () => {
-      addAgent.mockResolvedValue({
-        data: { agentId: 'agt_ops', id: 'mem-agent', name: 'ops-ha-gs', status: 'active' },
-        success: true,
-      });
-
-      await run([
-        'channel',
-        'add-agent',
-        'chn_S5ezZpbeYwXZ',
-        '--agent',
-        'agt_ops',
-        '--name',
-        'ops-ha-gs',
-        '--description',
-        'HA ops',
-        '--device',
-        'dev-1',
-        '--cwd',
-        '/repo',
-        '--join-project',
-        '--json',
-      ]);
-
-      expect(addAgent).toHaveBeenCalledWith({
-        agent: {
-          agentId: 'agt_ops',
-          description: 'HA ops',
-          deviceId: 'dev-1',
-          name: 'ops-ha-gs',
-          workingDirectory: '/repo',
-        },
-        channelId: 'chn_S5ezZpbeYwXZ',
-        joinProject: true,
-      });
-      expect(output).toHaveBeenCalledWith({
-        agentId: 'agt_ops',
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: 'mem-agent',
-        name: 'ops-ha-gs',
-        status: 'active',
-      });
-
-      addAgent.mockClear();
-      await expect(
-        run(['channel', 'add-agent', 'chn_S5ezZpbeYwXZ', '--agent', 'agt_ops', '--cwd', '/repo']),
-      ).rejects.toThrow('--cwd requires --device');
-      expect(addAgent).not.toHaveBeenCalled();
-    });
-
-    it('removes a member directly by --member, or resolves active --agent / --user via detail', async () => {
-      removeMember.mockResolvedValue({ success: true });
-
-      await run([
-        'channel',
-        'remove-member',
-        'chn_S5ezZpbeYwXZ',
-        '--member',
-        '00000000-0000-4000-8000-000000000001',
-        '--json',
-      ]);
-      expect(detail).not.toHaveBeenCalled();
-      expect(removeMember).toHaveBeenLastCalledWith({
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: '00000000-0000-4000-8000-000000000001',
-      });
-      expect(output).toHaveBeenLastCalledWith({
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: '00000000-0000-4000-8000-000000000001',
-        removed: true,
-      });
-
-      detail.mockResolvedValue({
-        data: {
-          channel: { displayTitle: 'market', id: 'chn_S5ezZpbeYwXZ' },
-          members: [
-            {
-              actorType: 'agent',
-              agentId: 'agt_ops',
-              id: '00000000-0000-4000-8000-000000000002',
-              status: 'active',
-            },
-            {
-              actorType: 'user',
-              id: '00000000-0000-4000-8000-000000000003',
-              status: 'active',
-              userId: 'usr_colleague',
-            },
-          ],
-        },
-      });
-
-      await run(['channel', 'remove-member', 'chn_S5ezZpbeYwXZ', '--agent', 'agt_ops', '--json']);
-      expect(removeMember).toHaveBeenLastCalledWith({
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: '00000000-0000-4000-8000-000000000002',
-      });
-      expect(output).toHaveBeenLastCalledWith({
-        agentId: 'agt_ops',
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: '00000000-0000-4000-8000-000000000002',
-        removed: true,
-      });
-
-      await run([
-        'channel',
-        'remove-member',
-        'chn_S5ezZpbeYwXZ',
-        '--user',
-        'usr_colleague',
-        '--json',
-      ]);
-      expect(removeMember).toHaveBeenLastCalledWith({
-        channelId: 'chn_S5ezZpbeYwXZ',
-        memberId: '00000000-0000-4000-8000-000000000003',
-      });
-
-      removeMember.mockClear();
-      await expect(run(['channel', 'remove-member', 'chn_S5ezZpbeYwXZ'])).rejects.toThrow(
-        'Pass exactly one',
-      );
-      await expect(
-        run([
-          'channel',
-          'remove-member',
-          'chn_S5ezZpbeYwXZ',
-          '--member',
-          '00000000-0000-4000-8000-000000000001',
-          '--agent',
-          'agt_ops',
-        ]),
-      ).rejects.toThrow('Pass exactly one');
-      await expect(
-        run(['channel', 'remove-member', 'chn_S5ezZpbeYwXZ', '--agent', 'agt_missing']),
-      ).rejects.toThrow('Active agent agt_missing not found');
-      expect(removeMember).not.toHaveBeenCalled();
-    });
-
-    it('opens a direct Channel with an Agent and fails clearly when unavailable', async () => {
-      openDirect.mockResolvedValueOnce({ data: 'chn_Direct000001', success: true });
-      await run(['channel', 'open-direct', 'agt_ops', '--json']);
-      expect(openDirect).toHaveBeenCalledWith({ agentId: 'agt_ops', direct: true });
-      expect(output).toHaveBeenCalledWith({
-        agentId: 'agt_ops',
-        channelId: 'chn_Direct000001',
-        reference: '<#chn_Direct000001>',
-      });
-
-      openDirect.mockResolvedValueOnce({ data: null, success: true });
-      await expect(run(['channel', 'open-direct', 'agt_bad'])).rejects.toThrow(
-        'Direct conversation with agent agt_bad could not be opened',
-      );
-    });
   });
 });

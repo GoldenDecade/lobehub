@@ -69,9 +69,19 @@ describe('useSidebarSectionMenuItems', () => {
     mocks.openCustomizeSidebarModal.mockReset();
     mocks.updateSystemStatus.mockReset();
     // Channels are visible by default; Generation shown as if turned back on after moving to More.
+    // Saved by hand after Recents moved to the bottom (the marker), so it is kept as is.
     mocks.status = {
       hiddenSidebarSections: [GENERATION_IN_MORE_BY_DEFAULT],
-      sidebarItems: ['tasks', 'favorites', 'recents', 'agent', 'channels', '__spacer__', 'image'],
+      sidebarItems: [
+        'tasks',
+        'favorites',
+        'recents',
+        'agent',
+        'channels',
+        '__spacer__',
+        'image',
+        '__recents_last__',
+      ],
     };
   });
 
@@ -132,6 +142,7 @@ describe('useSidebarSectionMenuItems', () => {
       'agent',
       'channels',
       '__spacer__',
+      '__recents_last__',
     ];
     expect(find(itemsFor('channels'), 'moveDown').disabled).toBe(true);
     expect(find(itemsFor('agent'), 'moveDown').disabled).toBe(false);
