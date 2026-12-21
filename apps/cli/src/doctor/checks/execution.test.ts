@@ -244,7 +244,7 @@ describe('execution.agent', () => {
     expect(outcome.fix).toContain('connect');
   });
 
-  it('warns instead of failing with a fake API key error when a heterogeneous agent uses executionTarget=auto', async () => {
+  it('passes a heterogeneous agent with executionTarget=auto when online devices are available', async () => {
     state.agentConfig = {
       agencyConfig: {
         boundDeviceId: null,
@@ -254,6 +254,10 @@ describe('execution.agent', () => {
       model: 'gemini-4-neon',
       provider: 'antigravity',
     };
+    state.devices = [
+      { deviceId: 'dev_gs', friendlyName: 'mac-gs', online: true },
+      { deviceId: 'dev_home', friendlyName: 'mac-home', online: true },
+    ];
 
     const outcome = await runCheck(
       executionChecks,
@@ -261,8 +265,31 @@ describe('execution.agent', () => {
       makeContext({ agent: 'agt_known' }),
     );
 
-    expect(outcome.status).toBe('warn');
+    expect(outcome.status).toBe('ok');
     expect(outcome.detail).toContain('executionTarget="auto"');
+    expect(outcome.detail).toContain('mac-gs, mac-home');
+  });
+
+  it('fails a heterogeneous agent with executionTarget=auto when zero devices are online', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        boundDeviceId: null,
+        executionTarget: 'auto',
+        heterogeneousProvider: { model: 'gemini-4-neon', type: 'antigravity' },
+      },
+      model: 'gemini-4-neon',
+      provider: 'antigravity',
+    };
+    state.devices = [{ deviceId: 'dev_gs', friendlyName: 'mac-gs', online: false }];
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('fail');
+    expect(outcome.detail).toContain('no devices are online');
     expect(outcome.fix).not.toContain('ANTIGRAVITY_API_KEY');
   });
 

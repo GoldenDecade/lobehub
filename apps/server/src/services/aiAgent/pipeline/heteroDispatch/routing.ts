@@ -1,4 +1,5 @@
 import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
+import { sortDevicesByActivity } from '@lobechat/types';
 import pMap from 'p-map';
 
 import { resolveExecutionPlan, resolveWorkspaceScoped } from '@/helpers/executionTarget';
@@ -56,6 +57,83 @@ const resolveSoleOnlineUnboundDevice = async (
 };
 
 /**
+ * Auto-route a heterogeneous agent with explicit `executionTarget: 'auto'` to
+ * an online device when no explicit `requestedDeviceId` was supplied.
+ *
+ * Unlike built-in agents (which can start unrouted and call `remote-device`
+ * mid-turn), a hetero CLI or external agent must pick a host device before it
+ * can spawn. Precedence across multi-machine setups:
+ * 1. The sending desktop (`sourceDeviceId` / `localDeviceId`), while online.
+ * 2. The sole online device when only one is connected.
+ * 3. With multiple online devices and no sending-device hint (web, CLI,
+ *    Channel, agent-to-agent dispatch): narrow to devices configured in
+ *    `agencyConfig.workingDirByDevice` (when any are online), prefer
+ *    caller-owned devices over shared workspace machines, and pick the most
+ *    recently active device.
+ *
+ * Never overrides explicit `requestedDeviceId`, `fixed` policy, or other
+ * targets, and never runs for share visitors or senders without device access.
+ */
+const resolveAutoOnlineDevice = async (
+  deps: Pick<HeteroDispatchDeps, 'db' | 'userId' | 'workspaceId'>,
+  params: {
+    agencyConfig?: ExecRunContext['agentConfig']['agencyConfig'];
+    canUseDevice: boolean;
+    localDeviceId?: string;
+    requestedDeviceId?: string;
+    shareGate?: ExecRunContext['shareGate'];
+    sourceDeviceId?: string;
+  },
+): Promise<string | undefined> => {
+  if (
+    params.shareGate ||
+    !params.canUseDevice ||
+    params.requestedDeviceId ||
+    params.agencyConfig?.executionTarget !== 'auto' ||
+    params.agencyConfig?.executionTargetSelectionPolicy === 'fixed'
+  ) {
+    return undefined;
+  }
+
+  const scopes = deps.workspaceId ? [deps.workspaceId, undefined] : [undefined];
+  const pools = await pMap(
+    scopes,
+    (scope) => getScopedOnlineDevices(deps.db, deps.userId, scope).catch(() => []),
+    { concurrency: 2 },
+  );
+
+  const seen = new Set<string>();
+  const onlineDevices: Awaited<ReturnType<typeof getScopedOnlineDevices>> = [];
+  for (const devices of pools) {
+    for (const device of devices) {
+      if (!device.online || seen.has(device.deviceId)) continue;
+      seen.add(device.deviceId);
+      onlineDevices.push(device);
+    }
+  }
+  if (onlineDevices.length === 0) return undefined;
+
+  const preferredSourceId = params.sourceDeviceId || params.localDeviceId;
+  if (preferredSourceId && seen.has(preferredSourceId)) return preferredSourceId;
+
+  if (onlineDevices.length === 1) return onlineDevices[0].deviceId;
+
+  const sorted = sortDevicesByActivity(onlineDevices);
+  const workingDirByDevice = params.agencyConfig?.workingDirByDevice;
+  const configuredOnline =
+    workingDirByDevice && typeof workingDirByDevice === 'object'
+      ? sorted.filter((device) => {
+          const entry = workingDirByDevice[device.deviceId];
+          return entry !== null && entry !== undefined;
+        })
+      : [];
+  const candidates = configuredOnline.length > 0 ? configuredOnline : sorted;
+  const ownCandidates = candidates.filter((device) => device.ownedByCaller !== false);
+
+  return (ownCandidates.length > 0 ? ownCandidates : candidates)[0]?.deviceId;
+};
+
+/**
  * Where a hetero run goes: the platform device of a remote agent, or the
  * execution plan of a local CLI agent with the device it names. Reads only
  * the request and the device registry — never the prepared run — so it runs
@@ -64,7 +142,7 @@ const resolveSoleOnlineUnboundDevice = async (
 export const resolveHeteroRouting = async (
   deps: HeteroDispatchDeps,
   ctx: Pick<ExecRunContext, 'agentConfig' | 'canUseDevice' | 'shareGate'> &
-    Partial<Pick<ExecRunContext, 'topicId'>>,
+    Partial<Pick<ExecRunContext, 'topicId' | 'userMessageMetadata'>>,
   input: Pick<
     HeteroDispatchInput,
     | 'builtinTools'
@@ -92,18 +170,31 @@ export const resolveHeteroRouting = async (
   } = input;
   const isRemoteHetero = isExternalAgentType(heteroType);
 
+  const effectiveRequestDeviceId = isRemoteHetero ? effectiveRequestedDeviceId : requestedDeviceId;
   const soleOnlineDeviceId = await resolveSoleOnlineUnboundDevice(deps, {
     agencyConfig: agentConfig.agencyConfig,
     canUseDevice,
     localDeviceId,
-    requestedDeviceId: isRemoteHetero ? effectiveRequestedDeviceId : requestedDeviceId,
+    requestedDeviceId: effectiveRequestDeviceId,
     shareGate,
   });
-  const effectiveAgencyConfig = soleOnlineDeviceId
+  const autoOnlineDeviceId = soleOnlineDeviceId
+    ? undefined
+    : await resolveAutoOnlineDevice(deps, {
+        agencyConfig: agentConfig.agencyConfig,
+        canUseDevice,
+        localDeviceId,
+        requestedDeviceId: effectiveRequestDeviceId,
+        shareGate,
+        sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
+      });
+  const resolvedFallbackDeviceId = soleOnlineDeviceId ?? autoOnlineDeviceId;
+  const effectiveAgencyConfig = resolvedFallbackDeviceId
     ? {
         ...agentConfig.agencyConfig,
-        boundDeviceId: soleOnlineDeviceId,
-        executionTarget: (isRemoteHetero ? 'device' : 'local') as 'device' | 'local',
+        boundDeviceId: resolvedFallbackDeviceId,
+        executionTarget: (isRemoteHetero || autoOnlineDeviceId ? 'device' : 'local') as
+          'device' | 'local',
       }
     : agentConfig.agencyConfig;
 
@@ -131,7 +222,7 @@ export const resolveHeteroRouting = async (
     platformPlan?.kind === 'device' &&
     !remoteDeviceWorkspaceId &&
     (effectiveRequestedDeviceId === remoteDeviceId ||
-      soleOnlineDeviceId === remoteDeviceId ||
+      resolvedFallbackDeviceId === remoteDeviceId ||
       (platformPlan.target === 'local' &&
         effectiveAgencyConfig?.executionTargetSelectionPolicy !== 'fixed') ||
       (!canManageAgent && memberDeviceOverride?.boundDeviceId === remoteDeviceId));

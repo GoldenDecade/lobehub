@@ -222,11 +222,39 @@ async function checkHeteroAgentReadiness(
   }
 
   if (executionTarget === 'auto') {
+    let devices: any[] | undefined;
+    try {
+      devices = await probeDevices(ctx);
+    } catch (error) {
+      console.error('[doctor:execution.agent] failed to probe devices:', error);
+    }
+
+    if (!devices) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="auto", but the online device list could not be checked.`,
+        evidence,
+        fix: `Check device connectivity with '${CLI_PRIMARY_BIN} device list'.`,
+        status: 'warn',
+      };
+    }
+
+    const online = devices.filter((device) => device?.online);
+    if (online.length === 0) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="auto", but no devices are online.`,
+        evidence: { ...evidence, onlineCount: 0 },
+        fix: `Open LobeHub Desktop or run '${CLI_PRIMARY_BIN} connect' on a device.`,
+        status: 'fail',
+      };
+    }
+
+    const labels = online.map(
+      (device) => device.friendlyName || device.hostname || device.deviceId,
+    );
     return {
-      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="auto" and no pinned device; server-dispatched runs without an explicit device may fail with "No bound device".`,
-      evidence,
-      fix: `Bind a connected device in the Execution Device switcher or with '${CLI_PRIMARY_BIN} agent edit ${agentId} --agency-config-file <file>'.`,
-      status: 'warn',
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="auto" (${online.length} online device(s): ${labels.join(', ')}).`,
+      evidence: { ...evidence, onlineCount: online.length, onlineDevices: labels },
+      status: 'ok',
     };
   }
 

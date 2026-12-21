@@ -180,17 +180,31 @@ export const dispatchToCliDevice = async (
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
   if (!dispatchDeviceId) {
-    log('execAgent: hetero executionTarget=device but no boundDeviceId set');
+    const isAutoTarget = heteroPlan.target === 'auto';
+    log(
+      isAutoTarget
+        ? 'execAgent: hetero executionTarget=auto found no online device'
+        : 'execAgent: hetero executionTarget=device but no boundDeviceId set',
+    );
     return failHeteroDispatch(
       deps,
       run,
       {
-        detail: !supportsCloudHeterogeneousSandbox(heteroType)
-          ? 'No device bound. Pick a local or connected device in the Execution Device switcher.'
-          : 'No device bound. Pick a device in the Execution Device switcher, or switch to Cloud sandbox.',
-        message: 'No bound device for hetero agent',
+        detail: isAutoTarget
+          ? 'No online device available for auto routing. Open LobeHub Desktop or run `lh connect` on a device.'
+          : !supportsCloudHeterogeneousSandbox(heteroType)
+            ? 'No device bound. Pick a local or connected device in the Execution Device switcher.'
+            : 'No device bound. Pick a device in the Execution Device switcher, or switch to Cloud sandbox.',
+        message: isAutoTarget
+          ? 'No online device available for auto hetero agent'
+          : 'No bound device for hetero agent',
       },
-      { error: 'No bound device', message: 'Hetero agent requires a bound device' },
+      {
+        error: isAutoTarget ? 'No online device' : 'No bound device',
+        message: isAutoTarget
+          ? 'Hetero agent in auto mode requires an online device'
+          : 'Hetero agent requires a bound device',
+      },
     );
   }
   // The Codex runtime, the device row and the Claude Code account are three
