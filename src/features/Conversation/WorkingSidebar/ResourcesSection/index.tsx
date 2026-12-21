@@ -2,6 +2,7 @@ import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
+import { resolveCliSkillAgentType } from '@/features/SkillsList';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
@@ -37,8 +38,7 @@ const ResourcesSection = memo<ResourcesSectionProps>(({ deviceId, enabled = true
   const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
   const { agencyConfig } = useEffectiveAgencyConfig(activeAgentId);
-  const cliAgentType =
-    agencyConfig?.heterogeneousProvider?.type === 'claude-code' ? 'claude-code' : undefined;
+  const cliAgentType = resolveCliSkillAgentType(agencyConfig?.heterogeneousProvider);
   // Resolve the cwd the same way the runtime bar / WorkingSidebar do
   // (`useEffectiveWorkingDirectory`). The old `topicCwd || agentCwd` pattern
   // missed `workingDirByDevice[deviceId]` / `device.defaultCwd`, so a

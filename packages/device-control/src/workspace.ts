@@ -94,11 +94,27 @@ const resolveRepositoryRoot = async (dir: string): Promise<string> => {
   return dirs.at(-1) ?? dir;
 };
 
-const resolveSkillSources = (agentType?: string): readonly ProjectSkillSource[] => {
-  if (agentType === 'claude-code') return ['.claude/skills'];
-  if (agentType === 'codex') return ['.codex/skills', '.agents/skills'];
-  if (agentType === 'antigravity') return ['.agents/skills'];
-  return SKILL_SOURCES;
+interface ResolvedSkillSources {
+  device: readonly ProjectSkillSource[];
+  project: readonly ProjectSkillSource[];
+}
+
+const resolveSkillSources = (agentType?: string): ResolvedSkillSources => {
+  if (agentType === 'claude-code')
+    return { device: ['.claude/skills'], project: ['.claude/skills'] };
+  if (agentType === 'codex')
+    return {
+      device: ['.codex/skills', '.agents/skills'],
+      project: ['.codex/skills', '.agents/skills'],
+    };
+  if (agentType === 'antigravity')
+    return { device: ['.agents/skills'], project: ['.agents/skills'] };
+  if (agentType === 'pi')
+    return {
+      device: ['.pi/agent/skills', '.agents/skills'],
+      project: ['.pi/skills', '.agents/skills'],
+    };
+  return { device: SKILL_SOURCES, project: SKILL_SOURCES };
 };
 
 const createProjectSkillRoots = (
@@ -142,10 +158,10 @@ const createDeviceSkillRoots = (
  * before its parents, project before device.
  */
 const createSkillRoots = async (root: string, agentType?: string): Promise<SkillScanRoot[]> => {
-  const sources = resolveSkillSources(agentType);
+  const { device, project } = resolveSkillSources(agentType);
   return [
-    ...createProjectSkillRoots(root, await resolveAgentFileDirs(root), sources),
-    ...createDeviceSkillRoots(sources),
+    ...createProjectSkillRoots(root, await resolveAgentFileDirs(root), project),
+    ...createDeviceSkillRoots(device),
   ];
 };
 

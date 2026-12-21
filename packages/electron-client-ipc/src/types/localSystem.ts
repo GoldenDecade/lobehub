@@ -778,6 +778,8 @@ export type ProjectSkillSource =
   | '.agents/skills'
   | '.claude/skills'
   | '.codex/skills'
+  | '.pi/agent/skills'
+  | '.pi/skills'
   | 'antigravity-builtin'
   | 'antigravity-global'
   | 'antigravity-plugin'

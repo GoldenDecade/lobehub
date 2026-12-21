@@ -18,6 +18,8 @@ describe('isCliSlashSkillSource', () => {
     expect(isCliSlashSkillSource('.agents/skills')).toBe(false);
     expect(isCliSlashSkillSource('.claude/skills')).toBe(false);
     expect(isCliSlashSkillSource('.codex/skills')).toBe(false);
+    expect(isCliSlashSkillSource('.pi/skills')).toBe(false);
+    expect(isCliSlashSkillSource('.pi/agent/skills')).toBe(false);
     expect(isCliSlashSkillSource(undefined)).toBe(false);
   });
 });
@@ -35,8 +37,9 @@ describe('resolveCliSkillAgentType', () => {
     expect(resolveCliSkillAgentType({ authMode: 'api', type: 'claude-code' })).toBe('claude-code');
   });
 
-  it('returns codex for codex providers and undefined for other providers', () => {
+  it('returns codex and pi for their providers and undefined for other providers', () => {
     expect(resolveCliSkillAgentType({ type: 'codex' })).toBe('codex');
+    expect(resolveCliSkillAgentType({ type: 'pi' })).toBe('pi');
     expect(resolveCliSkillAgentType({ type: 'opencode' })).toBeUndefined();
     expect(resolveCliSkillAgentType(undefined)).toBeUndefined();
   });

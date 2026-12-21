@@ -298,6 +298,8 @@ describe('listProjectSkills', () => {
     await writeSkill(path.join(home, '.claude', 'skills'), 'cc-device');
     await writeSkill(path.join(repo, '.codex', 'skills'), 'codex-project');
     await writeSkill(path.join(home, '.codex', 'skills'), 'codex-device');
+    await writeSkill(path.join(repo, '.pi', 'skills'), 'pi-project');
+    await writeSkill(path.join(home, '.pi', 'agent', 'skills'), 'pi-device');
     await writeSkill(path.join(repo, '.agents', 'skills'), 'shared-project');
     await writeSkill(path.join(home, '.agents', 'skills'), 'shared-device');
 
@@ -314,6 +316,14 @@ describe('listProjectSkills', () => {
 
     const agyResult = await listProjectSkills({ agentType: 'antigravity', scope: repo });
     expect(agyResult.skills.map((s) => s.name)).toEqual(['shared-device', 'shared-project']);
+
+    const piResult = await listProjectSkills({ agentType: 'pi', scope: repo });
+    expect(piResult.skills.map(({ name, scope, source }) => ({ name, scope, source }))).toEqual([
+      { name: 'pi-device', scope: 'device', source: '.pi/agent/skills' },
+      { name: 'pi-project', scope: 'project', source: '.pi/skills' },
+      { name: 'shared-device', scope: 'device', source: '.agents/skills' },
+      { name: 'shared-project', scope: 'project', source: '.agents/skills' },
+    ]);
   });
 
   it('preserves manual-only declarations without hiding project or device skills', async () => {
