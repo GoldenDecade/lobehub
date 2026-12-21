@@ -3,14 +3,18 @@ import {
   detectHeterogeneousCliCommand,
   type HeterogeneousCliAgentType,
 } from '@lobechat/heterogeneous-agents/resolveCliCommand';
+import { isRecord } from '@lobechat/utils/object';
 
 import { CLI_PRIMARY_BIN } from '../../constants/identity';
-import { probeClient, probeGlobalConfig, probeProviders } from '../probes';
-import type { CheckOutcome, DoctorCheck } from '../types';
+import { probeClient, probeDevices, probeGlobalConfig, probeProviders } from '../probes';
+import type { CheckOutcome, DoctorCheck, DoctorContext } from '../types';
 import { enabledProviders } from './server';
 
 /** External CLI agents worth probing unless the caller names others. */
 const DEFAULT_HETERO_TYPES: HeterogeneousCliAgentType[] = ['claude-code', 'codex'];
+
+/** External engines that can run inside a cloud sandbox when no device is bound. */
+const CLOUD_SANDBOX_HETERO_TYPES = new Set(['claude-code', 'codex']);
 
 /**
  * Everything `lh agent run` needs, checked in the order it would fail:
@@ -48,6 +52,27 @@ const agentReadiness: DoctorCheck = {
     const { agentId, config } = resolved;
     const provider = config.provider as string | undefined;
     const model = config.model as string | undefined;
+    const agencyConfig = isRecord(config.agencyConfig) ? config.agencyConfig : undefined;
+    const heterogeneousProvider = isRecord(agencyConfig?.heterogeneousProvider)
+      ? agencyConfig.heterogeneousProvider
+      : undefined;
+    const heteroType =
+      typeof heterogeneousProvider?.type === 'string' && heterogeneousProvider.type.trim()
+        ? heterogeneousProvider.type.trim()
+        : undefined;
+
+    if (heteroType) {
+      return checkHeteroAgentReadiness(ctx, {
+        agencyConfig,
+        agentId,
+        config,
+        heterogeneousProvider,
+        heteroType,
+        model,
+        provider,
+      });
+    }
+
     const evidence = { agentId, model, provider, title: config.title ?? config.meta?.title };
 
     if (!provider || !model)
@@ -136,6 +161,154 @@ const agentReadiness: DoctorCheck = {
 interface ResolvedAgent {
   agentId: string;
   config: Record<string, any>;
+}
+
+/**
+ * Heterogeneous agents run on an external engine (`antigravity`, `codex`,
+ * `claude-code`, ...) instead of a server-side AI provider key, so checking
+ * account/server `enabledProviders` produces a false-positive `*_API_KEY`
+ * failure. Validate their execution target and bound device availability instead.
+ */
+async function checkHeteroAgentReadiness(
+  ctx: DoctorContext,
+  params: {
+    agencyConfig?: Record<string, unknown>;
+    agentId: string;
+    config: Record<string, any>;
+    heteroType: string;
+    heterogeneousProvider?: Record<string, unknown>;
+    model?: string;
+    provider?: string;
+  },
+): Promise<CheckOutcome> {
+  const { agencyConfig, agentId, config, heteroType, heterogeneousProvider, model, provider } =
+    params;
+  const heteroModel =
+    (typeof heterogeneousProvider?.model === 'string' && heterogeneousProvider.model.trim()) ||
+    model;
+  const executionTarget =
+    typeof agencyConfig?.executionTarget === 'string' && agencyConfig.executionTarget.trim()
+      ? agencyConfig.executionTarget.trim()
+      : undefined;
+  const boundDeviceId =
+    typeof agencyConfig?.boundDeviceId === 'string' && agencyConfig.boundDeviceId.trim()
+      ? agencyConfig.boundDeviceId.trim()
+      : undefined;
+  const modelLabel = heteroModel ? `${heteroModel} on ` : '';
+  const evidence = {
+    agentId,
+    boundDeviceId,
+    executionTarget,
+    heteroType,
+    model: heteroModel,
+    provider,
+    title: config.title ?? config.meta?.title,
+  };
+
+  if (executionTarget === 'sandbox') {
+    if (CLOUD_SANDBOX_HETERO_TYPES.has(heteroType)) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" in the cloud sandbox (no server AI provider key required).`,
+        evidence,
+        status: 'ok',
+      };
+    }
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="sandbox", but "${heteroType}" requires a local or connected device.`,
+      evidence,
+      fix: `Switch executionTarget to "device" and bind an online device with '${CLI_PRIMARY_BIN} agent edit ${agentId} --agency-config-file <file>'.`,
+      status: 'fail',
+    };
+  }
+
+  if (executionTarget === 'auto') {
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="auto" and no pinned device; server-dispatched runs without an explicit device may fail with "No bound device".`,
+      evidence,
+      fix: `Bind a connected device in the Execution Device switcher or with '${CLI_PRIMARY_BIN} agent edit ${agentId} --agency-config-file <file>'.`,
+      status: 'warn',
+    };
+  }
+
+  if (executionTarget === 'device' && !boundDeviceId) {
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="device" but has no boundDeviceId.`,
+      evidence,
+      fix: `Pick a connected device in the Execution Device switcher or bind one with '${CLI_PRIMARY_BIN} agent edit ${agentId} --agency-config-file <file>'.`,
+      status: 'fail',
+    };
+  }
+
+  if (executionTarget === 'local' && !boundDeviceId) {
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with executionTarget="local" and no boundDeviceId (only runnable from the desktop where it is invoked).`,
+      evidence,
+      fix: `Bind a connected device if this agent also needs to accept server-dispatched runs.`,
+      status: 'warn',
+    };
+  }
+
+  let devices: any[] | undefined;
+  try {
+    devices = await probeDevices(ctx);
+  } catch (error) {
+    console.error('[doctor:execution.agent] failed to probe devices:', error);
+  }
+
+  if (boundDeviceId) {
+    if (!devices) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" bound to device ${boundDeviceId}, but the device list could not be checked.`,
+        evidence,
+        fix: `Check device connectivity with '${CLI_PRIMARY_BIN} device list'.`,
+        status: 'warn',
+      };
+    }
+
+    const bound = devices.find((device) => device?.deviceId === boundDeviceId);
+    if (!bound) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}", but its bound device ${boundDeviceId} was not found on this account.`,
+        evidence,
+        fix: `List available devices with '${CLI_PRIMARY_BIN} device list' and rebind the agent.`,
+        status: 'fail',
+      };
+    }
+
+    const deviceLabel = bound.friendlyName || bound.hostname || boundDeviceId;
+    if (!bound.online) {
+      return {
+        detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}", but its bound device ${deviceLabel} (${boundDeviceId}) is offline.`,
+        evidence: { ...evidence, deviceOnline: false },
+        fix: `Start '${CLI_PRIMARY_BIN} connect' on ${deviceLabel}, or bind an online device.`,
+        status: 'fail',
+      };
+    }
+
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" via online device ${deviceLabel} (${boundDeviceId}).`,
+      evidence: { ...evidence, deviceOnline: true },
+      status: 'ok',
+    };
+  }
+
+  const online = (devices ?? []).filter((device) => device?.online);
+  if (online.length === 1) {
+    const sole = online[0];
+    const deviceLabel = sole.friendlyName || sole.hostname || sole.deviceId;
+    return {
+      detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with no explicit target; server dispatch can route to the sole online device ${deviceLabel} (${sole.deviceId}).`,
+      evidence: { ...evidence, onlineCount: 1 },
+      status: 'ok',
+    };
+  }
+
+  return {
+    detail: `Agent ${agentId} runs ${modelLabel}external engine "${heteroType}" with no bound device (${online.length} online device(s) available).`,
+    evidence: { ...evidence, onlineCount: online.length },
+    fix: `Bind a connected device in the Execution Device switcher or with '${CLI_PRIMARY_BIN} agent edit ${agentId} --agency-config-file <file>'.`,
+    status: 'warn',
+  };
 }
 
 /**

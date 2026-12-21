@@ -6,6 +6,7 @@ import { executionChecks } from './execution';
 const state = vi.hoisted(() => ({
   agentConfig: {} as any,
   builtinAgent: null as any,
+  devices: [] as any[],
   globalConfig: {} as any,
   providerDetail: undefined as any,
   providerDetailThrows: false,
@@ -43,6 +44,7 @@ vi.mock('../probes', () => ({
       },
     },
   }),
+  probeDevices: async () => state.devices,
   probeGlobalConfig: async () => state.globalConfig,
   probeProviders: async () => state.providers,
 }));
@@ -53,6 +55,7 @@ describe('execution.agent', () => {
   beforeEach(() => {
     state.agentConfig = { model: 'glm-5.3-flash', provider: 'lobehub', title: 'Architect' };
     state.builtinAgent = null;
+    state.devices = [];
     state.globalConfig = { serverConfig: { aiProvider: { lobehub: { enabled: true } } } };
     state.providers = [];
     state.providerDetail = { id: 'lobehub', keyVaults: { apiKey: 'stored-key' } };
@@ -192,6 +195,136 @@ describe('execution.agent', () => {
     );
 
     expect(outcome.status).toBe('warn');
+  });
+
+  it('passes a heterogeneous agent bound to an online device without requiring a server provider key', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        boundDeviceId: 'dev_online',
+        executionTarget: 'device',
+        heterogeneousProvider: { model: 'gemini-4-neon', type: 'antigravity' },
+      },
+      model: 'gemini-4-neon',
+      provider: 'antigravity',
+      title: 'mt-c-dispatcher',
+    };
+    state.devices = [{ deviceId: 'dev_online', friendlyName: 'mac-gs', online: true }];
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('ok');
+    expect(outcome.detail).toContain('external engine "antigravity"');
+    expect(outcome.detail).toContain('mac-gs');
+  });
+
+  it('fails a heterogeneous agent when its bound device is offline', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        boundDeviceId: 'dev_offline',
+        executionTarget: 'device',
+        heterogeneousProvider: { model: 'gpt-6.3-astra', type: 'codex' },
+      },
+      model: 'gpt-6.3-astra',
+      provider: 'codex',
+    };
+    state.devices = [{ deviceId: 'dev_offline', friendlyName: 'mac-home', online: false }];
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('fail');
+    expect(outcome.detail).toContain('offline');
+    expect(outcome.fix).toContain('connect');
+  });
+
+  it('warns instead of failing with a fake API key error when a heterogeneous agent uses executionTarget=auto', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        boundDeviceId: null,
+        executionTarget: 'auto',
+        heterogeneousProvider: { model: 'gemini-4-neon', type: 'antigravity' },
+      },
+      model: 'gemini-4-neon',
+      provider: 'antigravity',
+    };
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('warn');
+    expect(outcome.detail).toContain('executionTarget="auto"');
+    expect(outcome.fix).not.toContain('ANTIGRAVITY_API_KEY');
+  });
+
+  it('fails a heterogeneous agent with executionTarget=device and no boundDeviceId', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        boundDeviceId: null,
+        executionTarget: 'device',
+        heterogeneousProvider: { model: 'gemini-4-neon', type: 'antigravity' },
+      },
+      model: 'gemini-4-neon',
+      provider: 'antigravity',
+    };
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('fail');
+    expect(outcome.detail).toContain('no boundDeviceId');
+  });
+
+  it('fails when a device-only heterogeneous engine targets cloud sandbox', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        executionTarget: 'sandbox',
+        heterogeneousProvider: { model: 'gemini-4-neon', type: 'antigravity' },
+      },
+      model: 'gemini-4-neon',
+      provider: 'antigravity',
+    };
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('fail');
+    expect(outcome.detail).toContain('requires a local or connected device');
+  });
+
+  it('passes when a cloud-sandbox-capable heterogeneous engine targets sandbox', async () => {
+    state.agentConfig = {
+      agencyConfig: {
+        executionTarget: 'sandbox',
+        heterogeneousProvider: { model: 'gpt-6.3-astra', type: 'codex' },
+      },
+      model: 'gpt-6.3-astra',
+      provider: 'codex',
+    };
+
+    const outcome = await runCheck(
+      executionChecks,
+      'execution.agent',
+      makeContext({ agent: 'agt_known' }),
+    );
+
+    expect(outcome.status).toBe('ok');
+    expect(outcome.detail).toContain('cloud sandbox');
   });
 });
 
