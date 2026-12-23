@@ -18,6 +18,7 @@ import { uuid } from '@/utils/uuid';
 
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: vi.fn().mockResolvedValue(true),
+  isNightlyReviewEnabledForUser: vi.fn().mockResolvedValue(true),
 }));
 
 const createWorkflowContext = <TPayload>(requestPayload: TPayload) => {

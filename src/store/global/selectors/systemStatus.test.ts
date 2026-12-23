@@ -10,11 +10,10 @@ import {
   MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
 } from '../initialState';
 import {
-  applyChannelsHiddenByDefault,
-  applyGenerationInMoreByDefault,
   CHANNELS_HIDDEN_BY_DEFAULT,
   DEFAULT_SIDEBAR_ITEMS,
   GENERATION_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
   readOverridableField,
   reorderSidebarItems,
   routeOverlayWrites,
@@ -22,8 +21,17 @@ import {
   SIDEBAR_ACCORDION_KEYS,
   SIDEBAR_RECENTS_LAST_MARKER,
   SIDEBAR_SPACER_ID,
+  SKILLS_IN_MORE_BY_DEFAULT,
   systemStatusSelectors,
 } from './systemStatus';
+
+/** A list where every default-hidden entry has been shown again. */
+const SHOW_ALL_HIDDEN_SECTIONS = [
+  CHANNELS_HIDDEN_BY_DEFAULT,
+  GENERATION_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
+];
 
 describe('systemStatusSelectors', () => {
   describe('agent view-all sections', () => {
@@ -306,6 +314,8 @@ describe('systemStatusSelectors', () => {
         // Defaults missing from a saved layout (here the newer `goals` and
         // `favorites`) are backfilled; Projects join the block right above Agents.
         'goals',
+        'skills',
+        'memories',
         'favorites',
         'project',
         'agent',
@@ -349,6 +359,8 @@ describe('systemStatusSelectors', () => {
         'pages',
         'goals',
         'dashboard',
+        'skills',
+        'memories',
         'favorites',
         'project',
         'agent',
@@ -387,6 +399,8 @@ describe('systemStatusSelectors', () => {
         'goals',
         'resource',
         'image',
+        'skills',
+        'memories',
         'community',
         'favorites',
         'project',
@@ -423,6 +437,8 @@ describe('systemStatusSelectors', () => {
         'resource',
         // Untouched former bottom links move above the accordion.
         'image',
+        'skills',
+        'memories',
         'community',
         'favorites',
         // Projects saved inside the block keep their spot there; the block then
@@ -620,6 +636,8 @@ describe('systemStatusSelectors', () => {
         'goals',
         'resource',
         'image',
+        'skills',
+        'memories',
         'community',
         'favorites',
         'project',
@@ -642,6 +660,8 @@ describe('systemStatusSelectors', () => {
         'goals',
         'resource',
         'image',
+        'skills',
+        'memories',
         'community',
         'favorites',
         'recents',
@@ -683,6 +703,8 @@ describe('systemStatusSelectors', () => {
         'tasks',
         'goals',
         'resource',
+        'skills',
+        'memories',
         'community',
         'favorites',
         'project',
@@ -954,6 +976,10 @@ describe('systemStatusSelectors', () => {
           'recents',
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
+          'skills',
+          SKILLS_IN_MORE_BY_DEFAULT,
+          'memories',
+          MEMORY_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -977,6 +1003,10 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
+          'skills',
+          SKILLS_IN_MORE_BY_DEFAULT,
+          'memories',
+          MEMORY_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
@@ -988,6 +1018,10 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
+          'skills',
+          SKILLS_IN_MORE_BY_DEFAULT,
+          'memories',
+          MEMORY_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -999,6 +1033,10 @@ describe('systemStatusSelectors', () => {
           'pages',
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
+          'skills',
+          SKILLS_IN_MORE_BY_DEFAULT,
+          'memories',
+          MEMORY_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
@@ -1008,51 +1046,13 @@ describe('systemStatusSelectors', () => {
           status: {
             hiddenSidebarSections: ['recents'],
             workspace: {
-              hiddenSidebarSections: [GENERATION_IN_MORE_BY_DEFAULT],
+              hiddenSidebarSections: SHOW_ALL_HIDDEN_SECTIONS,
             },
           },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
-          GENERATION_IN_MORE_BY_DEFAULT,
-        ]);
-      });
-    });
-
-    describe('applyChannelsHiddenByDefault', () => {
-      it('leaves existing hidden lists unchanged so Channels stay visible by default', () => {
-        expect(applyChannelsHiddenByDefault([])).toEqual([]);
-        expect(applyChannelsHiddenByDefault(['recents'])).toEqual(['recents']);
-      });
-
-      it('allows hiding and showing Channels explicitly through the sidebar toggle', () => {
-        const hidden = setSidebarSectionHidden([], 'channels', true);
-        expect(hidden).toEqual(['channels']);
-        expect(setSidebarSectionHidden(hidden, 'channels', false)).toEqual([]);
-      });
-    });
-
-    // Generation moved into the "More" menu, which lists the hidden nav links. Lists saved
-    // before that move get it once; pinning Generation back must stick.
-    describe('applyGenerationInMoreByDefault', () => {
-      it('moves Generation into More in a list saved before the move', () => {
-        expect(applyGenerationInMoreByDefault([CHANNELS_HIDDEN_BY_DEFAULT])).toEqual([
-          CHANNELS_HIDDEN_BY_DEFAULT,
-          'image',
-          GENERATION_IN_MORE_BY_DEFAULT,
-        ]);
-      });
-
-      it('moves Generation for a stored personal list that predates the move', () => {
-        const s: GlobalState = merge(initialState, {
-          status: { hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT] },
-        });
-        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toContain('image');
-      });
-
-      it('keeps Generation in the sidebar once the user pinned it back', () => {
-        const hidden = applyGenerationInMoreByDefault([]);
-        const pinned = setSidebarSectionHidden(hidden, 'image', false);
-        expect(applyGenerationInMoreByDefault(pinned)).toEqual([GENERATION_IN_MORE_BY_DEFAULT]);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual(
+          SHOW_ALL_HIDDEN_SECTIONS,
+        );
       });
     });
 

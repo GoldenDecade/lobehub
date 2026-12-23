@@ -17,11 +17,11 @@ import { createFileServiceModule } from './impls';
 import type { FileServiceImpl, PreSignedUpload } from './impls/type';
 
 /**
- * The public `/f/:id` link for a file. Built on `LOBEHUB_URL` when set (a host that
- * answers `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
+ * The public `/f/:id` link for a file. Built on `EDGE_URL` or `LOBEHUB_URL` when set (hosts
+ * that answer `/f/:id` with the file itself), else on `APP_URL` (a 302 to signed storage).
  */
 export const getFileProxyUrl = (fileId: string): string =>
-  `${(appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
+  `${(appEnv.EDGE_URL || appEnv.LOBEHUB_URL || appEnv.APP_URL).replace(/\/+$/, '')}/f/${fileId}`;
 
 export interface FileAccessUrlItem {
   fileId?: string | null;
@@ -260,6 +260,15 @@ export class FileService {
     options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string; size: number }> {
     return this.impl.uploadStream(key, chunks, contentType, options);
+  }
+
+  /**
+   * Whether this content is already stored under `keyPrefix`: its global file
+   * points there and the object is still in place.
+   */
+  public async isContentStored(fileHash: string, keyPrefix: string): Promise<boolean> {
+    const { isExist, url } = await this.fileModel.checkHash(fileHash);
+    return isExist && !!url?.startsWith(keyPrefix) && (await this.isStoredFileAvailable(url));
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {

@@ -1,7 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GENERATION_IN_MORE_BY_DEFAULT } from '@/store/global/selectors/systemStatus';
+import {
+  GENERATION_IN_MORE_BY_DEFAULT,
+  MEMORY_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_MORE_BY_DEFAULT,
+} from '@/store/global/selectors/systemStatus';
 
 import { useSidebarSectionMenuItems } from './useSidebarSectionMenuItems';
 
@@ -114,13 +118,24 @@ describe('useSidebarSectionMenuItems', () => {
   });
 
   it('hides the section', () => {
-    mocks.status.hiddenSidebarSections = ['recents', GENERATION_IN_MORE_BY_DEFAULT];
+    mocks.status.hiddenSidebarSections = [
+      'recents',
+      GENERATION_IN_MORE_BY_DEFAULT,
+      SKILLS_IN_MORE_BY_DEFAULT,
+      MEMORY_IN_MORE_BY_DEFAULT,
+    ];
 
     const hide = find(itemsFor('favorites'), 'hideSection');
     act(() => hide.onClick!());
 
     expect(mocks.updateSystemStatus).toHaveBeenCalledWith({
-      hiddenSidebarSections: ['recents', GENERATION_IN_MORE_BY_DEFAULT, 'favorites'],
+      hiddenSidebarSections: [
+        'recents',
+        GENERATION_IN_MORE_BY_DEFAULT,
+        SKILLS_IN_MORE_BY_DEFAULT,
+        MEMORY_IN_MORE_BY_DEFAULT,
+        'favorites',
+      ],
     });
   });
 

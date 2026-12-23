@@ -53,6 +53,7 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useFindInTopicHotkey } from '@/hooks/useHotkeys';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
+import { releaseClosedSidebarTabs } from '@/services/electron/browserTabs';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -106,6 +107,7 @@ import { useSidebarPullRequests } from './PullRequest/useSidebarPullRequests';
 import ResourcesSection from './ResourcesSection';
 import Review from './Review';
 import { TopicSearchPane } from './Search';
+import { useBrowserTabSync } from './useBrowserTabSync';
 import { useExtraWorkingSidebarTabs } from './useExtraWorkingSidebarTabs';
 import { useMcpAppSidebar } from './useMcpAppSidebar';
 import { useOpenMenuItems } from './useOpenMenuItems';
@@ -571,6 +573,12 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     [defaultOpenedTabs, openTabsContextKey, setOpenTabsByContext],
   );
 
+  useBrowserTabSync({
+    baseSessionId: browserSessionId,
+    enabled: browserAvailable && !!topicId,
+    updateOpenedTabs,
+  });
+
   const updatePinnedTabs = useCallback(
     (updater: (tabs: string[]) => string[]) => {
       setPinnedTabsByAgent((current) => ({
@@ -690,6 +698,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
 
       const remainingTabs = openedTabs.filter((tab) => !removableTabs.has(tab));
       updateOpenedTabs(() => remainingTabs);
+      releaseClosedSidebarTabs(browserSessionId, [...removableTabs]);
       if (removableTabs.has(activeTab)) {
         const nextTab = remainingTabs.includes(fallbackTab)
           ? fallbackTab
@@ -703,6 +712,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     },
     [
       activeTab,
+      browserSessionId,
       openedTabs,
       openTabsContextKey,
       pinnedTabsSet,

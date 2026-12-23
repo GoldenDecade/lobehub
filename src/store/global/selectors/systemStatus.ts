@@ -222,13 +222,28 @@ export const GENERATION_SECTION_KEY = 'image';
  */
 export const GENERATION_IN_MORE_BY_DEFAULT = 'image:in-more-by-default';
 
+export const SKILLS_SECTION_KEY = 'skills';
+/**
+ * Memory's sidebar link. Not `memory`: that id marks layouts saved before Memory moved into
+ * Settings, and `dropFormerDefaultBottom` keys its one-time migration on it.
+ */
+export const MEMORY_SECTION_KEY = 'memories';
+
+/** Markers for Skills and Memory starting in "More"; same rule as `GENERATION_IN_MORE_BY_DEFAULT`. */
+export const SKILLS_IN_MORE_BY_DEFAULT = 'skills:in-more-by-default';
+export const MEMORY_IN_MORE_BY_DEFAULT = 'memories:in-more-by-default';
+
 /**
  * Channels are visible by default on wq; the user can hide them from the sidebar customizer.
- * Generation starts in the "More" menu.
+ * Generation, Skills and Memory start in the "More" menu.
  */
 export const DEFAULT_HIDDEN_SECTIONS: string[] = [
   GENERATION_SECTION_KEY,
   GENERATION_IN_MORE_BY_DEFAULT,
+  SKILLS_SECTION_KEY,
+  SKILLS_IN_MORE_BY_DEFAULT,
+  MEMORY_SECTION_KEY,
+  MEMORY_IN_MORE_BY_DEFAULT,
 ];
 
 const applyHiddenByDefault = (hidden: string[], key: string, marker: string): string[] =>
@@ -241,9 +256,19 @@ export const applyChannelsHiddenByDefault = (hidden: string[]): string[] => hidd
 export const applyGenerationInMoreByDefault = (hidden: string[]): string[] =>
   applyHiddenByDefault(hidden, GENERATION_SECTION_KEY, GENERATION_IN_MORE_BY_DEFAULT);
 
+/** Put Skills and Memory in "More" in a stored list that predates that default. */
+export const applySkillsAndMemoryInMoreByDefault = (hidden: string[]): string[] =>
+  applyHiddenByDefault(
+    applyHiddenByDefault(hidden, SKILLS_SECTION_KEY, SKILLS_IN_MORE_BY_DEFAULT),
+    MEMORY_SECTION_KEY,
+    MEMORY_IN_MORE_BY_DEFAULT,
+  );
+
 const applySectionDefaults = (hidden: string[]): string[] =>
-  applyGenerationInMoreByDefault(
-    applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+  applySkillsAndMemoryInMoreByDefault(
+    applyGenerationInMoreByDefault(
+      applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+    ),
   );
 
 /** Sections hidden by default in workspace mode until the user customizes
@@ -318,6 +343,8 @@ export const DEFAULT_SIDEBAR_ITEMS: string[] = [
   'goals',
   'resource',
   'image',
+  SKILLS_SECTION_KEY,
+  MEMORY_SECTION_KEY,
   'community',
   'favorites',
   'project',

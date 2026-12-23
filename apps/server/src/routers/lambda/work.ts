@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { prepareWorkDeletion } from '@/business/server/workFiles';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { AgentWorkError, WorkModel } from '@/database/models/work';
@@ -187,6 +188,8 @@ const createAgentWorkSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     ...agentWorkTextSchema,
+    coveredPaths: z.array(z.string().trim().min(1).max(1024)).max(20).optional(),
+    linkKind: z.string().trim().min(1).max(40).optional(),
     operationId: z.string().min(1),
     title: agentWorkTextSchema.title.unwrap(),
     type: z.literal('link'),
@@ -240,6 +243,8 @@ export const workRouter = router({
         if (input.type === 'link') {
           return await workModel.createAgentWork(run, {
             ...text,
+            coveredPaths: input.coveredPaths,
+            linkKind: input.linkKind,
             title: input.title,
             type: 'link',
             url: input.url,
@@ -434,7 +439,12 @@ export const workRouter = router({
           artboardWork,
         );
 
+      const cleanUp = await prepareWorkDeletion(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.id,
+      );
       await ctx.workModel.deleteWork(input);
+      await cleanUp?.();
     }),
 
   registerTask: taskWorkProcedureWrite

@@ -42,6 +42,8 @@ export interface SkillListItem {
 }
 
 interface SkillsListProps {
+  /** The row whose page is open, lit like the current document in the document tree. */
+  activeSkillId?: string;
   /** The WorkingSidebar row system. */
   compact?: boolean;
   items: SkillListItem[];
@@ -178,6 +180,14 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       &:has([aria-expanded='true']) [data-skill-row-reveal] {
         opacity: 1;
       }
+    }
+  `,
+  itemActive: css`
+    color: ${cssVar.colorText};
+    background: ${cssVar.colorFillSecondary};
+
+    &:hover {
+      background: ${cssVar.colorFillSecondary};
     }
   `,
   badge: css`
@@ -375,6 +385,7 @@ const TreeRow = memo<TreeRowProps>(
 TreeRow.displayName = 'SkillsListTreeRow';
 
 interface SkillRowProps {
+  active?: boolean;
   compact?: boolean;
   expanded: boolean;
   item: SkillListItem;
@@ -393,6 +404,7 @@ interface SkillRowProps {
 // referentially equal and the memo actually bails out.
 const SkillRow = memo<SkillRowProps>(
   ({
+    active,
     compact,
     expanded,
     item,
@@ -441,7 +453,8 @@ const SkillRow = memo<SkillRowProps>(
       <Flexbox
         horizontal
         align={'center'}
-        className={cx(styles.item, compact && styles.compactItem)}
+        aria-current={active ? 'page' : undefined}
+        className={cx(styles.item, compact && styles.compactItem, active && styles.itemActive)}
         draggable={!!onSkillDragStart}
         gap={compact ? density.gap : 6}
         role={activateSkill ? 'button' : undefined}
@@ -529,6 +542,7 @@ SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
   ({
+    activeSkillId,
     compact,
     items,
     onOpenFile,
@@ -558,6 +572,7 @@ const SkillsList = memo<SkillsListProps>(
       <Flexbox gap={compact ? 1 : 2}>
         {items.map((item) => (
           <SkillRow
+            active={!!activeSkillId && activeSkillId === item.id}
             compact={compact}
             expanded={expanded.has(item.id)}
             item={item}

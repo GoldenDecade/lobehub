@@ -10,6 +10,7 @@ import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
+  ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
@@ -939,6 +940,11 @@ export interface ChannelListItem {
    * Channel list. Personal: other members never see it.
    */
   pinnedAt?: Date | null;
+  /**
+   * Server-computed: the Channel its project started with (`metadata.projectDefault`). Set by the
+   * Channel list; absent on older payloads and on default Channels from before the mark.
+   */
+  projectDefault?: boolean;
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**
@@ -1032,6 +1038,11 @@ export interface ChannelPublicMessage {
    * attachments, so Threads, replies and jobs that point at it still resolve.
    */
   deletedAt?: Date | null;
+  /**
+   * A member's request, through this Agent, to run commands on a device the reader manages, with
+   * its current status.
+   */
+  deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */

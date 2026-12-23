@@ -42,13 +42,16 @@ import { normalizeImageGenerationParams } from '@/utils/normalizeImageGeneration
 import { generateUniqueSeeds } from '@/utils/number';
 
 import { buildEnabledImageProviderModels } from './defaultModel';
+import type { DynamicImageParamAdjustment } from './utils';
 import {
   applyLookupPricingParamDefaults,
+  countReferenceImages,
   findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
   NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS,
   normalizeDynamicImageReferenceParams,
+  sanitizeDynamicImageParamValues,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -99,6 +102,11 @@ const createImageInputSchema = z.object({
     .passthrough(),
   /** Omit to use the first enabled provider serving `model`, or the default image model. */
   provider: z.string().optional(),
+  /**
+   * The user's own request in their words, sent by the chat image tool. Only informs server-side
+   * model routing; it is neither stored on the batch nor sent to the image provider.
+   */
+  userRequest: z.string().optional(),
 });
 export type CreateImageServicePayload = z.infer<typeof createImageInputSchema>;
 
@@ -153,18 +161,17 @@ export const imageRouter = router({
         }
         return enabledProviderModelsPromise;
       };
-      const hasReferenceImage =
-        (typeof params.imageUrl === 'string' && params.imageUrl.trim().length > 0) ||
-        (Array.isArray(params.imageUrls) &&
-          params.imageUrls.some((url) => typeof url === 'string' && url.trim().length > 0));
+      const referenceImageCount = countReferenceImages(params);
 
       const businessSelection = await resolveBusinessImageModel({
         getEnabledProviderModels,
-        hasReferenceImage,
+        hasReferenceImage: referenceImageCount > 0,
         model,
         prompt: params.prompt,
         provider,
+        referenceImageCount,
         userId,
+        userRequest: input.userRequest?.trim() || undefined,
         workspaceId: wsId,
       });
 
@@ -173,6 +180,9 @@ export const imageRouter = router({
         provider = businessSelection.provider;
         routedRequestedModelId = businessSelection.requestedModelId;
         isDynamicallyRouted = true;
+        if (businessSelection.overrideParams) {
+          params = { ...params, ...businessSelection.overrideParams };
+        }
         log('Resolved business image model selection: %s/%s', provider, model);
       } else if (!model || !provider) {
         const enabledProviderModels = await getEnabledProviderModels();
@@ -264,6 +274,14 @@ export const imageRouter = router({
               code: 'BAD_REQUEST',
               message: `Unsupported parameters for ${model}: ${unsupportedParams.join(', ')}. Supported: ${Object.keys(parametersSchema).join(', ')}`,
             });
+          }
+        }
+
+        if (isDynamicallyRouted) {
+          const adjustments: DynamicImageParamAdjustment[] = [];
+          params = sanitizeDynamicImageParamValues(params, parametersSchema, adjustments);
+          if (adjustments.length > 0) {
+            log('Sanitized dynamic image params for %s/%s: %O', provider, model, adjustments);
           }
         }
 
@@ -367,9 +385,50 @@ export const imageRouter = router({
       // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
       // Only where precharge computes a price: without business features nothing is priced, and
       // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
-      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+      let unsupportedLookup = ENABLE_BUSINESS_FEATURES
         ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
         : undefined;
+      if (unsupportedLookup && isDynamicallyRouted) {
+        // On dynamically routed requests, optional param values absent from the target
+        // model's lookup price table (e.g. enum/price-table drift or a card without an enum)
+        // fall back to the target model's defaults instead of failing precharge. Loop until
+        // no further offending keys can be removed because `findUnsupportedLookupPricingParam`
+        // reports one param at a time.
+        const strippedLookupKeys = new Set<string>();
+        while (unsupportedLookup) {
+          const offendingKeys = unsupportedLookup.param
+            .split(' + ')
+            .filter(
+              (key) =>
+                !NON_STRIPPABLE_DYNAMIC_IMAGE_PARAMS.has(key) && !strippedLookupKeys.has(key),
+            );
+          if (offendingKeys.length === 0) break;
+
+          for (const key of offendingKeys) strippedLookupKeys.add(key);
+          const strippedParams = Object.fromEntries(
+            Object.entries(generationParams).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof generationParams;
+          generationParams = await applyLookupPricingParamDefaults(
+            strippedParams,
+            resolvedModelId,
+            provider,
+          );
+          configForDatabase = Object.fromEntries(
+            Object.entries(configForDatabase).filter(([key]) => !strippedLookupKeys.has(key)),
+          ) as typeof configForDatabase;
+          unsupportedLookup = await findUnsupportedLookupPricingParam(
+            generationParams,
+            resolvedModelId,
+            provider,
+          );
+        }
+
+        if (strippedLookupKeys.size > 0) {
+          log('Reset unpriced dynamic lookup params for %s/%s to defaults: %O', provider, model, [
+            ...strippedLookupKeys,
+          ]);
+        }
+      }
       if (unsupportedLookup) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
