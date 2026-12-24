@@ -63,6 +63,7 @@ const testRouter = trpc.router({
     removeMember: authed.mutation(() => 'removed-member'),
     send: authed.mutation(() => 'sent-as-user'),
   }),
+  connector: trpc.router({ list: authed.query(() => 'connectors') }),
   device: trpc.router({
     browseDirectory: authed.query(() => 'listing'),
     listDevices: authed.query(() => 'devices'),
@@ -344,6 +345,16 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       message: expect.stringContaining("An agent run cannot access 'workspace.delete'"),
     });
     await expect(caller().apiKey.createApiKey()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('points a refused connector call to the card it may post instead', async () => {
+    await expect(caller().connector.list()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: expect.stringContaining('`lh mcp request <identifier>`'),
+    });
+    await expect(caller().workspace.delete()).rejects.toMatchObject({
+      message: expect.not.stringContaining('lh mcp'),
+    });
   });
 
   it('leaves a normal sign-in unrestricted', async () => {

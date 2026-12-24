@@ -16,6 +16,7 @@ import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
 import { resolveDeviceClientKinds } from './clientKinds';
 import * as clientUpdate from './clientUpdate';
+import { classifyCredentialCommandFailure } from './credentialCommandFailure';
 import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
 import * as projectFileMutations from './projectFileMutations';
@@ -109,12 +110,21 @@ export class DeviceGateway {
   async runManagedCredentialCommand(
     address: { deviceId: string; userId: string; workspaceId?: string },
     ticket: string,
-  ) {
+  ): Promise<ManagedCredentialCommandResult | undefined> {
     const response = await this.getClient()?.invokeRpc<ManagedCredentialCommandResult>(
       { ...address, clientKinds: ['cli'], timeout: 55_000 },
       { method: 'runManagedCredentialCommand', params: { ticket } },
     );
-    return response?.success ? response.data : undefined;
+    if (!response) return undefined;
+    if (response.success) return response.data;
+
+    // The device's own words stay here: only a fixed code goes on to the model and the log.
+    const reason = classifyCredentialCommandFailure(response);
+    console.warn('[DeviceGateway] managed credential command got no result', {
+      deviceId: address.deviceId,
+      reason,
+    });
+    return { reason, success: false };
   }
 
   // Pass a `workspaceId` to address a workspace-owned device pool (the gateway
@@ -354,6 +364,14 @@ export class DeviceGateway {
 
   listHeterogeneousAgentModels(...args: DeviceRpcArgs<typeof agents.listHeterogeneousAgentModels>) {
     return agents.listHeterogeneousAgentModels(this.clientGetter, ...args);
+  }
+
+  startAgentCliJob(...args: DeviceRpcArgs<typeof agents.startAgentCliJob>) {
+    return agents.startAgentCliJob(this.clientGetter, ...args);
+  }
+
+  getAgentCliJob(...args: DeviceRpcArgs<typeof agents.getAgentCliJob>) {
+    return agents.getAgentCliJob(this.clientGetter, ...args);
   }
 
   listGitBranches(...args: DeviceRpcArgs<typeof gitRead.listGitBranches>) {

@@ -51,6 +51,17 @@ describe('markAppSignInStarted', () => {
     );
   });
 
+  it('marks an authorization that began on the domain of the OIDC service', () => {
+    const cookie = cookieFor(
+      'https://lobehub.com/oidc/app-sign-in/uid-1?client_id=example-desktop&state=s-1',
+    );
+    vi.useFakeTimers({ now: STARTED_AT + 60_000 });
+    const authorization = { clientId: 'example-desktop', cookie, sessionCreatedAt: new Date() };
+    expect(signedInDuringAppAuthorization({ ...authorization, state: 's-1' })).toBe(true);
+    expect(signedInDuringAppAuthorization({ ...authorization, state: 's-2' })).toBe(false);
+    vi.useRealTimers();
+  });
+
   it('scopes the mark to a shared cookie domain when asked', () => {
     const response = markAppSignInStarted(new Response(null), new URL(APP_AUTH), {
       cookieDomain: '.lobehub.com',

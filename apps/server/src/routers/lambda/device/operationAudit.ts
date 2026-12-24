@@ -28,6 +28,8 @@ export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'renameProjectFile',
   'revertGitFile',
   'searchProjectFiles',
+  'startAgentCliInstall',
+  'startAgentCliUpdate',
   'startSideQuestion',
   'statPath',
   'trashProjectFiles',
