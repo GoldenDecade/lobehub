@@ -19,6 +19,10 @@ import type {
   DeviceStartSideQuestionResult,
   InstallAgentCredentialResult,
   RemoveAgentCredentialResult,
+  VisitorDirectoriesParams,
+  VisitorDirectoriesResult,
+  VisitorFence,
+  VisitorFencedRpcParams,
 } from '@lobechat/types';
 
 // ─── Workspace scan ───
@@ -534,6 +538,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * already running in workspace mode) may omit it; the dispatcher then fails
    * the RPC with a clear reason.
    */
+  /** End every running visitor session of an Agent (`lh connect` only). */
+  endVisitorSessions?: (params: Pick<VisitorFence, 'agentId'>) => Promise<void>;
   enrollWorkspace?: (params: EnrollWorkspaceParams) => Promise<EnrollWorkspaceResult>;
   /** Where this client's app update stands: current version, stage, progress. */
   getAppUpdateState?: () => Promise<AppUpdateState>;
@@ -565,6 +571,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * dispatcher fails the RPC with {@link MCP_UNSUPPORTED_MESSAGE}.
    */
   listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
+  /** What each share visitor of an Agent stores on this device (`lh connect` only). */
+  listVisitorDirectories?: (params: VisitorDirectoriesParams) => Promise<VisitorDirectoriesResult>;
   pollSideQuestion?: (
     params: DevicePollSideQuestionParams,
   ) => Promise<DevicePollSideQuestionResult>;
@@ -583,6 +591,10 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   readTerminal?: (params: ReadTerminalParams) => Promise<ReadTerminalResult>;
   /** Delete an installed agent credential and its managed config. Idempotent. */
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
+  /** End a visitor's session and delete their directory (`lh connect` only). */
+  removeVisitorDirectory?: (
+    params: Pick<VisitorFence, 'agentId' | 'visitorUserId'>,
+  ) => Promise<void>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
   /**
    * Quit and reopen the app, for a state only a fresh process clears (macOS
@@ -594,6 +606,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
   /** Only `lh connect --managed` has an identity that may redeem a command. */
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
+  /** Run one of a share visitor's RPCs behind the visitor fence (`lh connect` only). */
+  runVisitorFencedRpc?: (params: VisitorFencedRpcParams) => Promise<unknown>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
   startSideQuestion?: (

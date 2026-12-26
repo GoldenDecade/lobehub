@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 
+import { resolveOidcBaseUrl } from '@lobechat/utils/oidcBaseUrl';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,9 @@ import { loadSettings, saveSettings } from '../settings';
 import { log } from '../utils/logger';
 import { registerLoginCommand, resolveCommandExecutable } from './login';
 
+vi.mock('@lobechat/utils/oidcBaseUrl', () => ({
+  resolveOidcBaseUrl: vi.fn(async (serverUrl: string) => `${serverUrl}/oidc`),
+}));
 vi.mock('../auth/apiKey', () => ({
   getUserIdFromApiKey: vi.fn(),
 }));
@@ -355,6 +359,26 @@ describe('login command', () => {
     );
     expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://private.example.com' });
     expect(log.info).toHaveBeenCalledWith('Starting login to https://private.example.com...');
+  });
+
+  it('signs in at the address that the server names for it', async () => {
+    vi.mocked(resolveOidcBaseUrl).mockResolvedValueOnce('https://id.test');
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(deviceAuthResponse())
+      .mockResolvedValueOnce(tokenSuccessResponse());
+
+    await runLoginAndAdvanceTimers(createProgram(), ['--server', 'https://test.com']);
+
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.slice(0, 2)
+        .map(([url]) => url),
+    ).toEqual(['https://id.test/device/auth', 'https://id.test/token']);
+    // Everything else stays with the server.
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ serverUrl: 'https://test.com' }),
+    );
   });
 
   it('should handle device auth failure', async () => {

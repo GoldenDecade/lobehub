@@ -26,6 +26,13 @@ vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
+const visitorFences = vi.hoisted(() => ({
+  busyCount: 0,
+  executeTool: vi.fn(),
+  isSupported: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('../../device/visitorFence', () => ({ visitorFences }));
+
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
 }));
@@ -85,6 +92,34 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     await handlers.tool_call_request(toolCallRequest({}));
 
     expect(executeToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  // A share visitor's call has an api name of its own; nothing in it may reach the plain tools.
+  it('runs a visitor’s call only behind the fence, whatever the envelope says', async () => {
+    visitorFences.executeTool.mockResolvedValue({ content: 'fenced', success: true });
+    const fence = { agentId: 'agt_1', sharedPaths: [], visitorUserId: 'visitor' };
+    const envelope = JSON.stringify({ apiName: 'readFile', arguments: '{"path":"a"}', fence });
+    await handlers.tool_call_request({
+      ...toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: envelope }),
+      timeout: 1000,
+    });
+    expect(visitorFences.executeTool).toHaveBeenCalledWith(envelope, 1000);
+    expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+      requestId: 'req-1',
+      result: expect.objectContaining({ content: 'fenced', success: true }),
+    });
+
+    visitorFences.executeTool.mockRejectedValue(new Error('Invalid visitor fence'));
+    for (const broken of ['not json', '{"apiName":"runCommand","arguments":"{}"}']) {
+      await handlers.tool_call_request(
+        toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: broken }),
+      );
+      expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+        requestId: 'req-1',
+        result: expect.objectContaining({ success: false }),
+      });
+    }
+    expect(executeToolCall).not.toHaveBeenCalled();
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {
@@ -463,5 +498,136 @@ describe('bindGatewayClientHandlers external-only connection', () => {
     expect(client.sendAgentRunAck).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: 'op-1', status: 'rejected' }),
     );
+  });
+});
+
+describe('bindGatewayClientHandlers (brainOnly)', () => {
+  let client: ReturnType<typeof createClient>['client'] & {
+    sendAgentRunAck: ReturnType<typeof vi.fn>;
+    sendRpcResponse: ReturnType<typeof vi.fn>;
+  };
+  let handlers: Record<string, (...args: any[]) => Promise<void>>;
+
+  beforeEach(() => {
+    vi.mocked(executeToolCall)
+      .mockReset()
+      .mockResolvedValue({ content: 'cancelled', success: true });
+    vi.mocked(executeDeviceMcpCall).mockClear();
+    const created = createClient();
+    client = Object.assign(created.client, {
+      sendAgentRunAck: vi.fn(),
+      sendRpcResponse: vi.fn(),
+    });
+    handlers = created.handlers;
+    bindGatewayClientHandlers(client as unknown as GatewayClient, {
+      ...createContext(),
+      brainOnly: true,
+    });
+  });
+
+  const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('refuses device shell/file tools but allows cancelHeteroTask', async () => {
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'runCommand' }));
+    expect(lastToolReply()).toMatchObject({ success: false });
+    expect(executeToolCall).not.toHaveBeenCalled();
+
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'cancelHeteroTask' }));
+    expect(lastToolReply()).toMatchObject({ success: true });
+    expect(executeToolCall).toHaveBeenCalledWith(
+      'cancelHeteroTask',
+      expect.anything(),
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it('refuses terminal, file and git RPCs', async () => {
+    await handlers.rpc_request({
+      method: 'createTerminalSession',
+      params: {},
+      requestId: 'r-term',
+    });
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r-term',
+      result: expect.objectContaining({ success: false }),
+    });
+  });
+
+  it('rejects unlocked or non-Claude handTools agent runs', async () => {
+    await handlers.agent_run_request({ agentType: 'claude-code', operationId: 'op-unlocked' });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-unlocked', status: 'rejected' }),
+    );
+
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      handTools: 'local-system',
+      operationId: 'op-codex',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex', status: 'rejected' }),
+    );
+  });
+
+  it('allows brainExec runs across providers with relay credentials and rejects raw OAuth tokens', async () => {
+    vi.mocked(spawnHeteroAgentRun).mockClear();
+
+    // Defense-in-depth: raw claude-oauth-token must NEVER enter a brainExec subprocess with Bash.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-raw-oauth',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-raw',
+          type: 'claude-oauth-token',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operationId: 'op-raw-oauth',
+        reason: expect.stringContaining('refuses raw OAuth credentials'),
+        status: 'rejected',
+      }),
+    );
+    expect(spawnHeteroAgentRun).not.toHaveBeenCalled();
+
+    // Short-lived anthropic-relay credential is allowed for Claude Code brainExec.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-relay-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          baseUrl: 'https://relay.lobe.test/claude',
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'relay-jwt',
+          type: 'anthropic-relay',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
+    );
+
+    // Other local providers (e.g. Codex) are also allowed under brainExec.
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-codex-exec',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
+    );
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
   });
 });

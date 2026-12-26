@@ -1,4 +1,5 @@
 import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
+import type { ManagedDeviceWakeFailureReason } from '@lobechat/observability-otel/modules/managed-device-wake';
 import type { ExecAgentResult } from '@lobechat/types';
 import {
   ChatErrorType,
@@ -24,7 +25,7 @@ import { describeUnavailableManagedDevice } from '@/server/services/deviceGatewa
 import {
   type ManagedDeviceTarget,
   waitForManagedDeviceOnline,
-  wakeManagedDevice,
+  wakeManagedDeviceOrReason,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
 import { issueRunCredentialTicket } from '@/server/services/managedDeviceCredential/run';
@@ -32,9 +33,11 @@ import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeC
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import {
-  humanizeHeteroDispatchError,
+  isDeviceNotConnected,
+  resolveDeviceDispatchError,
+} from '../../helpers/deviceDispatchError';
+import {
   isDeviceResponseTimeout,
-  resolveHeteroDispatchErrorType,
   supportsCloudHeterogeneousSandbox,
 } from '../../helpers/heteroErrors';
 import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingDirectory';
@@ -151,6 +154,8 @@ export const dispatchToCliDevice = async (
      */
     isStopped?: () => Promise<boolean>;
     prepared: PreparedHeteroRun;
+    /** Why the managed device woken for this run is not online, when it is not. */
+    wakeFailure?: ManagedDeviceWakeFailureReason;
   },
 ): Promise<ExecAgentResult | undefined> => {
   const {
@@ -162,6 +167,7 @@ export const dispatchToCliDevice = async (
     heterogeneousProvider,
     isStopped,
     prepared,
+    wakeFailure,
   } = params;
   const {
     agentSystemContext,
@@ -196,6 +202,7 @@ export const dispatchToCliDevice = async (
           : !supportsCloudHeterogeneousSandbox(heteroType)
             ? 'No device bound. Pick a local or connected device in the Execution Device switcher.'
             : 'No device bound. Pick a device in the Execution Device switcher, or switch to Cloud sandbox.',
+        ...(!isAutoTarget && { errorType: ChatErrorType.DeviceNotBound }),
         message: isAutoTarget
           ? 'No online device available for auto hetero agent'
           : 'No bound device for hetero agent',
@@ -318,7 +325,13 @@ export const dispatchToCliDevice = async (
     return failHeteroDispatch(
       deps,
       run,
-      { detail, message: detail },
+      {
+        detail,
+        ...(callerToolsSupport.kind !== 'unreachable' && {
+          errorType: ChatErrorType.DeviceClientUnsupported,
+        }),
+        message: detail,
+      },
       { error: detail, message: detail },
     );
   }
@@ -582,22 +595,24 @@ export const dispatchToCliDevice = async (
       );
   await runAccountRecorded;
   if (!result.success) {
-    const baseErrorType = resolveHeteroDispatchErrorType(result.error);
     // A managed device whose service ended is gone for a reason the buyer can
-    // act on (renew), unlike the generic "connect a device" answer.
+    // act on (renew), unlike any other unreachable device.
     const unavailable =
-      baseErrorType === ChatErrorType.DeviceGatewayNotConfigured && !deps.includeShareVisitor
+      isDeviceNotConnected(result.error) && !deps.includeShareVisitor
         ? await describeUnavailableManagedDevice(
             { userId: deps.userId, workspaceId: dispatchWorkspaceId },
             dispatchDeviceId,
           )
         : undefined;
-    const errorType = unavailable?.errorType ?? baseErrorType;
-    // A share visitor only sees the error types written for visitors. Any other
-    // type reaches them as an unexplained failure.
-    const isVisitorDeviceOffline =
-      !!deps.includeShareVisitor && errorType === ChatErrorType.DeviceGatewayNotConfigured;
     const finalize = {
+      ...resolveDeviceDispatchError({
+        // A refused registry recheck means the row is gone, whatever was read earlier.
+        device: authorizationError ? null : (boundDevice ?? null),
+        isShareVisitor: deps.includeShareVisitor,
+        raw: result.error,
+        unavailable,
+        wakeFailure,
+      }),
       detail: result.error ?? 'Device dispatch failed',
       deviceRoute: {
         deviceId: dispatchDeviceId,
@@ -605,10 +620,6 @@ export const dispatchToCliDevice = async (
         ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
       },
       errorData: result.errorData,
-      errorType: isVisitorDeviceOffline ? ChatErrorType.ShareHeteroDeviceUnavailable : errorType,
-      message: isVisitorDeviceOffline
-        ? ChatErrorType.ShareHeteroDeviceUnavailable
-        : (unavailable?.message ?? humanizeHeteroDispatchError(result.error)),
     };
     const failure = {
       error: result.error,
@@ -787,17 +798,21 @@ export const dispatchToWakingCliDevice = async (
     target: heteroPlan.target,
   };
 
-  if (
-    !(await traceHeteroStage('wake_device', () =>
-      wakeManagedDevice(deps.userId, device, { source: 'hetero_dispatch' }),
-    ))
-  ) {
+  const wakeFailure = await traceHeteroStage('wake_device', () =>
+    wakeManagedDeviceOrReason(deps.userId, device, { source: 'hetero_dispatch' }),
+  );
+  if (wakeFailure) {
     log(
-      'execAgent: wake refused for managed device %s, dispatching op=%s now',
+      'execAgent: wake of managed device %s failed (%s), dispatching op=%s now',
       heteroPlan.deviceId,
+      wakeFailure,
       run.operationId,
     );
-    return dispatchToCliDevice(deps, run, { ...dispatchParams, heteroPlan: devicePlan });
+    return dispatchToCliDevice(deps, run, {
+      ...dispatchParams,
+      heteroPlan: devicePlan,
+      wakeFailure,
+    });
   }
 
   const isStopped = () => isRunStopped(deps, run);
@@ -825,6 +840,7 @@ export const dispatchToWakingCliDevice = async (
         ...dispatchParams,
         heteroPlan: devicePlan,
         isStopped,
+        ...(!online && { wakeFailure: 'timeout' as const }),
       });
     } catch (error) {
       await failDispatchAfterResponse(

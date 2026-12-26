@@ -145,18 +145,3 @@ The whole scan returns `{attempted, failed}` and the completion backstop (`Compl
 2. `packages/database/src/models/work/` — new adapter module + `WORK_TYPE_ADAPTERS` entry (compile-enforced).
 3. Client — add the type descriptor for the card UI.
 4. **Add the type to the read-path opt-in gate** (`OPT_IN_WORK_TYPES` pattern) — released clients throw on unknown types; never ship a new type into the legacy result set.
-
-## File map
-
-| Concern                                              | Path                                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| Schema                                               | `packages/database/src/schemas/work.ts`                                  |
-| Type registry + read gate                            | `packages/database/src/models/work/registry.ts`                          |
-| WorkModel facade + provider normalizer map           | `packages/database/src/models/work/index.ts`                             |
-| gh CLI + structured github normalizer                | `packages/database/src/models/work/githubToolResult.ts`                  |
-| Command-agnostic shell parsing                       | `packages/utils/src/shellCommandParsing.ts`                              |
-| Completion scan orchestrator (file + shell + anchor) | `apps/server/src/services/workRegistration/registerWorksForOperation.ts` |
-| Shell scan engine                                    | `apps/server/src/services/workRegistration/shellWorkRegistration.ts`     |
-| Desktop-local run scan (client-reported)             | `apps/server/src/services/workRegistration/localRunWorkRegistration.ts`  |
-| Per-CLI scanners                                     | `apps/server/src/services/workRegistration/shellWorkScanners/`           |
-| Client (non-gateway) registration                    | `src/store/chat/agents/registerClientWorkFromIntent.ts`                  |

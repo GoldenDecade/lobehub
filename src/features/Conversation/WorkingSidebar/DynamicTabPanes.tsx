@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { Activity, lazy, memo, Suspense, useEffect } from 'react';
 
+import DelayedFallback from '@/components/Skeleton/Delayed';
+import BoardSkeleton from '@/features/Artboard/Board/Skeleton';
 import BoardTabLabel from '@/features/Artboard/Conversation/BoardTabLabel';
 import { mcpEntryInstanceId } from '@/features/MCPApp/entrypoints';
 import { artboardIdOfTab, canvasIdOfTab, sideQuestionIdOfTab } from '@/store/global/initialState';
@@ -217,7 +219,13 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
         {openedTabs.filter(isArtboardTab).map((tab) => (
           <Activity key={tab} mode={visible && activeTab === tab ? 'visible' : 'hidden'}>
             <Flexbox flex={1} style={BOARD_PANE}>
-              <Suspense fallback={null}>
+              <Suspense
+                fallback={
+                  <DelayedFallback>
+                    <BoardSkeleton />
+                  </DelayedFallback>
+                }
+              >
                 <BoardPane artboardId={artboardIdOfTab(tab)!} />
               </Suspense>
             </Flexbox>

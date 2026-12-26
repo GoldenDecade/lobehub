@@ -988,6 +988,8 @@ describe('workspace devices', () => {
       deviceId: DEVICE.wsPublic,
       grantedBy: OWNER,
       granteeId: MEMBER,
+      scope: 'user',
+      status: 'approved',
       workspaceId: WORKSPACE,
     });
 

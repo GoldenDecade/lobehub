@@ -21,7 +21,7 @@ import {
   SIDEBAR_ACCORDION_KEYS,
   SIDEBAR_RECENTS_LAST_MARKER,
   SIDEBAR_SPACER_ID,
-  SKILLS_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_SIDEBAR_BY_DEFAULT,
   systemStatusSelectors,
 } from './systemStatus';
 
@@ -29,7 +29,7 @@ import {
 const SHOW_ALL_HIDDEN_SECTIONS = [
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_IN_MORE_BY_DEFAULT,
-  SKILLS_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_SIDEBAR_BY_DEFAULT,
   MEMORY_IN_MORE_BY_DEFAULT,
 ];
 
@@ -976,8 +976,7 @@ describe('systemStatusSelectors', () => {
           'recents',
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
-          'skills',
-          SKILLS_IN_MORE_BY_DEFAULT,
+          SKILLS_IN_SIDEBAR_BY_DEFAULT,
           'memories',
           MEMORY_IN_MORE_BY_DEFAULT,
         ]);
@@ -1003,8 +1002,7 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
-          'skills',
-          SKILLS_IN_MORE_BY_DEFAULT,
+          SKILLS_IN_SIDEBAR_BY_DEFAULT,
           'memories',
           MEMORY_IN_MORE_BY_DEFAULT,
           'recents',
@@ -1018,8 +1016,7 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
-          'skills',
-          SKILLS_IN_MORE_BY_DEFAULT,
+          SKILLS_IN_SIDEBAR_BY_DEFAULT,
           'memories',
           MEMORY_IN_MORE_BY_DEFAULT,
         ]);
@@ -1033,8 +1030,7 @@ describe('systemStatusSelectors', () => {
           'pages',
           'image',
           GENERATION_IN_MORE_BY_DEFAULT,
-          'skills',
-          SKILLS_IN_MORE_BY_DEFAULT,
+          SKILLS_IN_SIDEBAR_BY_DEFAULT,
           'memories',
           MEMORY_IN_MORE_BY_DEFAULT,
           'recents',
