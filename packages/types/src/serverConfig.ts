@@ -99,6 +99,12 @@ export type IFeatureFlagsState = {
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
   /**
+   * Large documents (`large_document`): S3 body tiering, page virtualization and
+   * the single-writer fallback for pages too large for a collaboration room.
+   * Off by default.
+   */
+  enableLargeDocument: boolean | undefined;
+  /**
    * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
    * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
    * Cloud already served) because released LobeHub Mobile clients still read
@@ -200,6 +206,8 @@ export interface GlobalServerConfig {
   defaultAgent?: PartialDeep<UserDefaultAgent>;
   /** Whether the server has DEVICE_GATEWAY_URL configured, independent of its public URL. */
   deviceGatewayConfigured?: boolean;
+  /** Set when the only device gateway is the Go one. It takes tickets of this server. */
+  deviceGatewayEngine?: 'go-v1';
   /**
    * Public Device Gateway base URL (`DEVICE_GATEWAY_PUBLIC_URL`). Absent when not
    * configured; clients then keep the address they manage themselves.
@@ -234,6 +242,11 @@ export interface GlobalServerConfig {
    * counts it as this app when it recognizes file links.
    */
   fileLinkOrigin?: string;
+  /**
+   * Where to follow turns of the Go engine. Sent only by a deployment that has it;
+   * without it the client runs everything on the previous engine (`hasGoEngine`).
+   */
+  goAgentGatewayUrl?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway

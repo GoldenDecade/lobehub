@@ -11,8 +11,8 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { HtmlDocumentFrame } from '@/components/HtmlPreview';
-import Loading from '@/components/Loading/CircleLoading';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
+import ArticleSketch from '@/components/Skeleton/Sketch/Article';
+import SizeLimitBanner from '@/features/EditorCanvas/SizeLimitBanner';
 import FileNotFound from '@/features/FileNotFound';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import TableOfContents, { TOC_RAIL_GUTTER } from '@/features/PageEditor/TableOfContents';
@@ -115,9 +115,9 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
       await performSave(documentId, undefined, { saveSource: 'manual' });
       const latestDocument = useDocumentStore.getState().documents[documentId];
       if (latestDocument?.isDirty) {
-        // A length refusal already has its toast and banner; a second, vaguer
+        // A size refusal already has its toast and banner; a second, vaguer
         // "save failed" line would only repeat it.
-        setError(latestDocument.charLimitError ? undefined : t('skillFrontmatter.saveFailed'));
+        setError(latestDocument.sizeLimitError ? undefined : t('skillFrontmatter.saveFailed'));
         return;
       }
 
@@ -209,7 +209,10 @@ const DocumentBody = memo(() => {
         <SkillFrontmatterBlock documentId={documentId} frontmatter={skillFrontmatter} />
       )}
       {renderMode.mode === 'file' ? (
-        <FileDocumentPreview fileId={documentMeta?.fileId} />
+        <FileDocumentPreview
+          fileId={documentMeta?.fileId}
+          fileName={documentMeta?.filename ?? documentMeta?.title}
+        />
       ) : renderMode.mode === 'html' ? (
         <HtmlDocumentFrame
           content={documentMeta?.content ?? ''}
@@ -223,9 +226,10 @@ const DocumentBody = memo(() => {
     </>
   );
 
-  // The persisted row is still being read: paint nothing rather than a spinner
+  // The persisted row is still being read: paint nothing rather than a skeleton
   // that the cached document replaces a few frames later.
-  if (documentLoading) return documentHydrated ? <Loading /> : null;
+  if (documentLoading)
+    return documentHydrated ? <ArticleSketch style={{ paddingInline: 16 }} /> : null;
   // The document is a persisted replica (stale-while-revalidate): a transient
   // refresh failure keeps the cached document on screen. A denial (FORBIDDEN /
   // UNAUTHORIZED) purges the cached row, so it lands here with no data.
@@ -252,7 +256,7 @@ const DocumentBody = memo(() => {
         {/* Above the scroll host, so the plan page-size notice stays in view. */}
         {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
           <Flexbox paddingInline={16}>
-            <CharLimitBanner documentId={documentId} />
+            <SizeLimitBanner documentId={documentId} />
           </Flexbox>
         )}
         <div
@@ -275,11 +279,7 @@ const DocumentBody = memo(() => {
           )}
         </div>
         {renderMode.mode === 'editor' && (
-          <TableOfContents
-            contentRef={scrollRef}
-            scrollRef={scrollRef}
-            onVisibleChange={setTocVisible}
-          />
+          <TableOfContents editor={editor} scrollRef={scrollRef} onVisibleChange={setTocVisible} />
         )}
         {renderMode.mode !== 'file' && <TodoList />}
         {commentable && <CommentDock />}

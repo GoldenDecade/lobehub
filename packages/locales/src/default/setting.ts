@@ -2032,6 +2032,11 @@ export default {
   'settingAgent.knowledgePage.addFile': 'Add file',
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
+  'settingAgent.newTopicHarness.desc':
+    'Applies to everyone who uses this agent, and only to new topics, including those of its tasks. Existing topics stay as they are.',
+  'settingAgent.newTopicHarness.notDeployed':
+    'This deployment doesn’t have the new engine yet, so the setting has no effect for now.',
+  'settingAgent.newTopicHarness.title': 'Use the new engine for new topics',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
   'settingAgent.reasoning.descWorkspace':
@@ -2374,6 +2379,12 @@ export default {
   'settingModel.params.panel.chatMode': 'Mode',
   'settingModel.params.panel.contextCompression': 'Auto-compress context',
   'settingModel.params.panel.creativity': 'Creativity',
+  'settingModel.params.panel.engine': 'Engine of this topic',
+  'settingModel.params.panel.engineCurrent': 'Previous',
+  'settingModel.params.panel.engineDesc':
+    'The engine that runs the agent in this topic, for everyone in it. A topic on the new engine can’t go back.',
+  'settingModel.params.panel.engineNew': 'New',
+  'settingModel.params.panel.engineUpgrade': 'Switch to new',
   'settingModel.params.panel.historyLimit': 'Limit history messages',
   'settingModel.params.panel.openness': 'Openness',
   'settingModel.params.panel.responseLength': 'Limit response length',
@@ -2641,12 +2652,15 @@ When I am ___, I need ___
   'skillStore.wantMore.feedback.title':
     '[Skill request] Summarize the skill you need in one sentence',
   'skillStore.wantMore.reachedEnd': "You've reached the end. Can't find what you need?",
+  'skillCenter.access.choose': 'Choose',
   'skillCenter.access.differentSkill':
     'This computer has a different skill with this name. Open it and choose which one to keep',
   'skillCenter.access.followed': 'It reads another agent’s skills, so switch that one off instead',
+  'skillCenter.access.nobody': 'Nobody yet',
   'skillCenter.access.pick': 'Choose who can use it',
   'skillCenter.access.reads': 'Reads {{name}}’s skills',
   'skillCenter.access.search': 'Search assistants',
+  'skillCenter.access.title': 'Who can use it',
   'skillCenter.access.usedBy': 'Used by {{names}}',
   'skillCenter.action.update': 'Update',
   'skillCenter.action.upload': 'Upload',
@@ -2711,16 +2725,13 @@ When I am ___, I need ___
   'skillCenter.nav.library': 'Library',
   'skillCenter.nav.more_one': '1 more',
   'skillCenter.nav.more_other': '{{count}} more',
-  'skillCenter.own.allVersions': 'All {{count}} versions',
   'skillCenter.own.desc': 'Only this assistant can use them',
   'skillCenter.own.only': 'Only {{name}} can use it',
   'skillCenter.own.promoteDesc':
     'In the library, other agents can use it too, and it can sync to your computer.',
   'skillCenter.own.title': 'Its own',
   'skillCenter.own.version': 'Version {{version}}',
-  'skillCenter.own.versions': 'Versions',
   'skillCenter.panel.content': 'Content',
-  'skillCenter.panel.moreFiles': '{{count}} more files',
   'skillCenter.picker.add': 'Add',
   'skillCenter.picker.added': 'Added',
   'skillCenter.picker.install': 'Install skills',

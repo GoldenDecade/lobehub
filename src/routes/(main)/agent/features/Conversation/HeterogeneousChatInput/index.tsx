@@ -1,14 +1,13 @@
 'use client';
 
-import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
-import { Codex } from '@lobehub/icons';
-import { Alert, type AlertProps, Button, Flexbox } from '@lobehub/ui';
+import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useHeteroSandboxPlanCoverage } from '@/business/client/heteroQuota/useHeteroSandboxPlanCoverage';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
 import { type ActionKeys } from '@/features/ChatInput';
@@ -16,6 +15,7 @@ import { DevicePickerOpenContext } from '@/features/ChatInput/ControlBar/deviceP
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
+import CodexLoginCard from '@/features/CodexHostedLogin/CodexLoginCard';
 import { openCodexSignInModal } from '@/features/CodexHostedLogin/CodexSignInModal';
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
@@ -32,6 +32,7 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import ApiModeModelBar from './ApiModeModelBar';
+import { resolveCodexLoginNotice } from './codexLoginNotice';
 import { resolveDeviceSelectionGap } from './deviceSelectionGap';
 import HeteroPlus from './HeteroPlus';
 import ScheduledSendChip from './ScheduledSendChip';
@@ -65,14 +66,11 @@ const blockedRightActions: ActionKeys[] = [];
 const GuardBanner = memo<{
   action?: ReactNode;
   hint?: string;
-  /** Replaces the warning triangle, for a notice about one product. */
-  icon?: AlertProps['icon'];
   title: string;
-}>(({ title, hint, icon, action }) => (
+}>(({ title, hint, action }) => (
   <Flexbox paddingBlock={'0 8px'}>
     <Alert
       action={action}
-      icon={icon}
       type={'secondary'}
       title={
         <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
@@ -345,30 +343,45 @@ const HeterogeneousChatInput = memo(() => {
   const codexLogin = useAgentQuotaStore(
     agentQuotaSelectors.codexDeviceLogin(agentId, codexLoginDeviceId),
   );
-  const codexNotice =
-    codexLogin?.device === 'signed-out'
-      ? codexLogin.account?.expired
-        ? 'expired'
-        : 'signedOut'
-      : codexLogin?.device === 'update-required'
-        ? 'updateRequired'
-        : undefined;
+  // The sandbox signs Codex in with the same login, and has no other.
+  const codexInSandbox =
+    providerType === 'codex' &&
+    !isApiAuth &&
+    !isPreferenceLoading &&
+    !deviceSelectionRequired &&
+    executionTarget === 'sandbox';
+  const useFetchCodexLogin = useAgentQuotaStore((s) => s.useFetchCodexLogin);
+  useFetchCodexLogin(codexInSandbox);
+  const codexSandboxLogin = useAgentQuotaStore(agentQuotaSelectors.codexLogin);
+  const { blocksSending: codexLoginBlocked, notice: codexNotice } = resolveCodexLoginNotice(
+    codexInSandbox ? codexSandboxLogin : codexLogin,
+    { inSandbox: codexInSandbox },
+  );
 
   const renderCodexLoginNotice = () =>
     codexNotice && (
-      <GuardBanner
-        hint={t(`codexLogin.notice.${codexNotice}.desc`)}
-        icon={<Codex.Avatar size={ICON_SIZE.xxl} />}
-        title={t(`codexLogin.notice.${codexNotice}.title`)}
-        action={
-          codexNotice !== 'updateRequired' && (
-            <Button size={'small'} variant={'primary'} onClick={openCodexSignInModal}>
-              {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
-            </Button>
-          )
-        }
-      />
+      <Flexbox paddingBlock={'0 8px'}>
+        <CodexLoginCard
+          description={t(`codexLogin.notice.${codexNotice}.desc`)}
+          title={t(`codexLogin.notice.${codexNotice}.title`)}
+          actions={
+            codexNotice !== 'updateRequired' && (
+              <Button variant={'primary'} onClick={openCodexSignInModal}>
+                {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
+              </Button>
+            )
+          }
+        />
+      </Flexbox>
     );
+
+  const coveredBySandboxCodingPlan = useHeteroSandboxPlanCoverage({
+    agentId,
+    enabled: !isDeviceExecution && !isApiAuth && providerType === 'claude-code',
+    executionTarget,
+    providerType,
+  });
+  const effectiveConfigured = isConfigured || coveredBySandboxCodingPlan;
 
   const renderCloudConfigGuard = () => {
     // Until the override loads, `isDeviceExecution` may be a false negative —
@@ -378,7 +391,7 @@ const HeterogeneousChatInput = memo(() => {
       isPreferenceLoading ||
       deviceSelectionRequired ||
       isDeviceExecution ||
-      isConfigured
+      effectiveConfigured
     ) {
       return null;
     }
@@ -464,11 +477,12 @@ const HeterogeneousChatInput = memo(() => {
     apiModeBindingBlocked ||
     isPreferenceLoading ||
     deviceSelectionRequired ||
-    (!isConfigured && !isDeviceExecution) ||
+    (!effectiveConfigured && !isDeviceExecution) ||
     deviceBlocked ||
     deviceWaking ||
     deviceWakeStalled ||
-    deviceWakeChecking;
+    deviceWakeChecking ||
+    codexLoginBlocked;
   const hasGuard =
     apiModeTargetUnsupported ||
     !!apiModeBindingError ||
@@ -476,7 +490,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceBlocked ||
     deviceWakeStalled ||
     !!codexNotice ||
-    (!isConfigured && !isDeviceExecution);
+    (!effectiveConfigured && !isDeviceExecution);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
   // the running-status / queue trays float above this column, so a sibling

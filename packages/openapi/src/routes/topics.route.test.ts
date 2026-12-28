@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import {
@@ -16,6 +17,7 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/database/schemas';
+import { deployGo } from '@/server/modules/AgentLoop/deployment.testHelper';
 
 import { DeletedResourceSchema } from '../types/common.type';
 import { TopicListSchema, TopicSchema, TopicThreadListSchema } from '../types/topic.type';
@@ -105,6 +107,49 @@ describe('topic routes answer their documented payloads', () => {
       await request(`/${created.id}`, { body: { title: 'Renamed' }, method: 'PATCH' }),
     );
     expect(TopicSchema.parse(updated).title).toBe('Renamed');
+  });
+
+  it('takes the engine from a visible Agent, not caller metadata', async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const agentId = 'agt_topic_route_go';
+    await db
+      .insert(agents)
+      .values({ id: agentId, userId: USER, chatConfig: { newTopicHarness: 'go-v1' } });
+    const engineOfNewTopic = async () => {
+      const res = await request('/', { body: { agentId, title: 'Go' }, method: 'POST' });
+      const created = await json(res);
+      expect(created?.id).toBeTruthy();
+      const [row] = await db
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(eq(topics.id, created.id));
+      return row.metadata?.harness;
+    };
+    expect(await engineOfNewTopic()).toBeUndefined();
+    deployGo();
+    expect(await engineOfNewTopic()).toBe('go-v1');
+  });
+
+  it('PATCH /:id replaces the metadata a caller may set, and keeps the engine and the live turn', async () => {
+    const kept = {
+      harness: 'go-v1' as const,
+      harnessUpgrade: { at: '2026-01-01T00:00:00.000Z', by: USER, source: 'user' as const },
+      runningOperation: { assistantMessageId: 'msg_live', operationId: 'op_live' },
+    };
+    await db
+      .update(topics)
+      .set({ metadata: { ...kept, boundDeviceId: 'old-device' } })
+      .where(eq(topics.id, TOPIC));
+
+    await request(`/${TOPIC}`, {
+      body: { metadata: { workingDirectory: '/repo' } },
+      method: 'PATCH',
+    });
+
+    const [row] = await db.select().from(topics).where(eq(topics.id, TOPIC));
+    expect(row.metadata).toEqual({ ...kept, workingDirectory: '/repo' });
   });
 
   it('GET /:topicId/threads', async () => {
@@ -313,6 +358,17 @@ describe('workspace topics the caller may not view', () => {
         workspaceId: WS,
       },
     ]);
+  });
+
+  it('POST / creates a topic whatever Agent it names', async () => {
+    const res = await request('/', {
+      body: { agentId: 'agt_topic_route_private', title: 'Named agent' },
+      method: 'POST',
+      workspaceId: WS,
+    });
+    expect(res.status).toBe(200);
+    const [row] = await db.select().from(topics).where(eq(topics.title, 'Named agent'));
+    expect(row).toMatchObject({ agentId: 'agt_topic_route_private', metadata: null, userId: USER });
   });
 
   it('GET /:id refuses a topic of an agent the caller cannot view', async () => {

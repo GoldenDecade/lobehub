@@ -573,7 +573,7 @@ export default {
   'builtins.lobe-browser.apiNameRunning.setViewport': 'Setting viewport',
   'builtins.lobe-browser.apiNameRunning.snapshot': 'Reading page elements',
   'builtins.lobe-browser.apiNameRunning.switchTab': 'Switching tab',
-  'builtins.lobe-browser.title': 'Browser',
+  'builtins.lobe-browser.title': 'Built-in Browser',
   'builtins.linear.render.empty': 'No {{collection}} found',
   'builtins.lobe-cloud-sandbox.apiName.analyzeStorage': 'Analyze drive space',
   'builtins.lobe-cloud-sandbox.apiName.deleteFiles': 'Delete files',

@@ -30,6 +30,7 @@ import StartEditingButton from '../StartEditingButton';
 import { selectors, usePageEditorStore } from '../store';
 import Breadcrumb from './Breadcrumb';
 import PresenceStack from './PresenceStack';
+import SizeUsage from './SizeUsage';
 import { useMenu } from './useMenu';
 
 const styles = stylex.create({
@@ -55,6 +56,9 @@ const Header = memo(() => {
   ]);
   const [reading, onStartEditing] = usePageEditorStore((s) => [s.reading, s.onStartEditing]);
   const rightPanelMode = usePageEditorStore(selectors.rightPanelMode);
+  // The room's own status (EditingIndicator) says the page is offline or connecting;
+  // "Latest version loaded" beside it would say the opposite.
+  const roomNotSynced = usePageEditorStore(selectors.roomNotSynced);
   const isHtmlPage = useIsHtmlPage(documentId);
   const { allowed: hasEditPermission } = usePermission('edit_own_content');
   const { expand: showPageAgentPanel, toggle: togglePageAgentPanel } = usePageAgentPanelControl();
@@ -115,9 +119,11 @@ const Header = memo(() => {
             // A phone header has room for the title and the actions, not the
             // save status.
             !mobile &&
+            !roomNotSynced &&
             !reading &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
+          {!isHtmlPage && !mobile && documentId && <SizeUsage documentId={documentId} />}
         </>
       }
       right={

@@ -212,6 +212,47 @@ describe('TopicSummaryModel', () => {
     expect(await list(true)).toEqual(['chat', 'no-trigger']);
   });
 
+  it('lists imported topics after every other one, across pages', async () => {
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    const imported = { importedFrom: 'codex-local' };
+    const rows = [
+      // Imported messages keep their old dates, so by date alone they would come first.
+      { at: '2025-01-01T00:00:00Z', id: 'import-1', metadata: imported },
+      { at: '2025-01-02T00:00:00Z', id: 'import-2', metadata: imported },
+      { at: '2026-07-31T09:00:00Z', id: 'chat-1', metadata: { workingDirectory: '/repo' } },
+      { at: '2026-07-31T10:00:00Z', id: 'chat-2', metadata: undefined },
+    ];
+    await db
+      .insert(topics)
+      .values(rows.map(({ id, metadata }) => ({ createdAt, id, metadata, userId })));
+    await db.insert(messages).values(
+      rows.map(({ at, id }) => ({
+        content: id,
+        id: `m-${id}`,
+        role: 'user',
+        topicId: id,
+        updatedAt: new Date(at),
+        userId,
+      })),
+    );
+
+    const listed: string[] = [];
+    let cursor: Awaited<ReturnType<typeof model.listCandidates>>[number] | undefined;
+    for (let page = 0; page < 5; page++) {
+      const [candidate] = await model.listCandidates({
+        cursor,
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 1,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+      if (!candidate) break;
+      listed.push(candidate.id);
+      cursor = candidate;
+    }
+
+    expect(listed).toEqual(['chat-1', 'chat-2', 'import-1', 'import-2']);
+  });
+
   it('excludes share-visitor topics from candidates', async () => {
     // Visitor topics carry the creator's userId plus a non-null senderId so
     // they would otherwise satisfy the ownership predicate; the auto-summary
@@ -799,6 +840,75 @@ describe('TopicSummaryModel', () => {
         .from(topics)
         .where(eq(topics.id, 'rejected'));
       expect(row.metadata?.autoSummary).toBeUndefined();
+    });
+
+    describe('markSummaryRetry', () => {
+      const snapshot = { lastMessageId: 'm-1', lastMessageUpdatedAt: iso(at), topicId: 'rejected' };
+      const retry = (attemptCount: number, inMs: number) =>
+        model.markSummaryRetry({
+          ...snapshot,
+          attemptCount,
+          nextAttemptAt: new Date(Date.now() + inMs),
+          reason: 'HTTP_502',
+        });
+      const listIds = async (force?: boolean) =>
+        (await model.listCandidates({ ...window, force })).map(({ id }) => id);
+      const readMarker = async () => {
+        const [row] = await db
+          .select({ metadata: topics.metadata })
+          .from(topics)
+          .where(eq(topics.id, 'rejected'));
+        return row.metadata?.autoSummary;
+      };
+
+      it('hides the topic until the next attempt is due, without moving the watermark', async () => {
+        expect(await retry(1, 60_000)).toBe(true);
+        expect(await listIds()).toEqual([]);
+        expect(await listIds(true)).toEqual(['rejected']);
+
+        await retry(2, -1);
+        expect(await listIds()).toEqual(['rejected']);
+        const marker = await readMarker();
+        expect(marker?.retry).toMatchObject({ attemptCount: 2, failureReason: 'HTTP_502' });
+        expect(marker?.lastMessageUpdatedAt).toBeUndefined();
+        expect(marker?.failedAt).toBeUndefined();
+      });
+
+      it('lists the topic at once when a new message arrives', async () => {
+        await retry(1, 60_000);
+        await db.insert(messages).values({
+          content: 'b',
+          id: 'm-2',
+          role: 'user',
+          topicId: 'rejected',
+          updatedAt: new Date('2026-07-31T10:30:00Z'),
+          userId,
+        });
+        expect(await listIds()).toEqual(['rejected']);
+        // The failure belongs to messages that are no longer the latest.
+        expect(await retry(2, 60_000)).toBe(false);
+      });
+
+      it('is replaced by a final failure, and that by a summary', async () => {
+        await retry(2, 60_000);
+        await model.markSummaryFailed({ ...snapshot, attemptCount: 3, reason: 'HTTP_502' });
+        const failed = await readMarker();
+        expect(failed).toMatchObject({ attemptCount: 3, failureReason: 'HTTP_502' });
+        expect(failed).not.toHaveProperty('retry');
+
+        // A later refusal says nothing about earlier attempts.
+        await model.markSummaryFailed({ ...snapshot, reason: 'ModelNotFound' });
+        expect(await readMarker()).not.toHaveProperty('attemptCount');
+
+        await retry(1, 60_000);
+        await model.updateSummaryIfCurrent({ ...snapshot, description: 'd', summary: 's' });
+        expect(Object.keys((await readMarker())!).toSorted()).toEqual([
+          'lastMessageId',
+          'lastMessageUpdatedAt',
+          'summarizedAt',
+          'version',
+        ]);
+      });
     });
 
     it('leaves trashed topics alone', async () => {

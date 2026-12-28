@@ -66,7 +66,7 @@ import { readIngestRejection } from './ingestRejection';
 import { redactOutputSecrets } from './outputSecrets';
 import { settlePermissionModeReport } from './permissionModeReport';
 import { resolveRunMeterSignal } from './runMeterSignal';
-import { endHeteroRun, signalHeteroRun } from './runReport';
+import { endHeteroRun, shouldIgnoreIdleHeteroHeartbeat, signalHeteroRun } from './runReport';
 
 const log = debug('lobe-server:hetero-agent-service');
 
@@ -366,6 +366,8 @@ export class HeterogeneousAgentService {
       agentType,
       events.length,
     );
+
+    if (await shouldIgnoreIdleHeteroHeartbeat(operationId, events)) return { accepted: true };
 
     const leaseRefreshed = await this.agentOperationModel.touchRunning(operationId);
     if (!leaseRefreshed) {
@@ -795,7 +797,7 @@ export class HeterogeneousAgentService {
       // but this operation still owns its durable row and stream. Settle those
       // independent resources instead of leaving the old row `running`.
       try {
-        await this.agentOperationModel.settleRunning(operationId, toCompletionReason(result));
+        await this.agentOperationModel.settleRunning(operationId, completionReason, error);
       } catch (err) {
         log('heteroFinish: failed to settle stale operation row (non-fatal): %O', err);
       }

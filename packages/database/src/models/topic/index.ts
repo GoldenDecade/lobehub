@@ -141,6 +141,7 @@ export class TopicModel {
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
   findReadableGuestRun = this.withContext(find.findReadableGuestRun);
+  findGuardedTopics = this.withContext(find.findGuardedTopics);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);
@@ -202,7 +203,9 @@ export class TopicModel {
   settleRunningStatus = this.withContext(update.settleRunningStatus);
   markRead = this.withContext(update.markRead);
   recomputeUsage = this.withContext(update.recomputeUsage);
+  releaseUnusedHarness = this.withContext(update.releaseUnusedHarness);
   updateMetadata = this.withContext(update.updateMetadata);
+  upgradeHarness = this.withContext(update.upgradeHarness);
   updateModelPin = this.withContext(update.updateModelPin);
 
   // **************** Running operation marker *************** //
@@ -229,6 +232,7 @@ export class TopicModel {
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
+  renameWorktreeStart = this.withContext(scheduledRun.renameWorktreeStart);
   retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
 
   // **************** Memory extraction *************** //

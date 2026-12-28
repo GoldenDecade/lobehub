@@ -8,7 +8,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
 import PageMetaBar from '@/features/PageEditor/PageMetaBar';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -20,6 +19,8 @@ import { StyleSheet } from '@/utils/styles';
 
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
+import { useLoroCollab } from './collab/loroCollab';
+import RoomSizeLimitBanner from './collab/RoomSizeLimitBanner';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
 import { usePageContentTypography } from './contentTypography/usePageContentTypography';
 import DocumentComments from './DocumentComments';
@@ -36,6 +37,7 @@ import LockedAlert from './LockedAlert';
 import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
+import { PageScrollContainerContext } from './pageScrollContainer';
 import RightPanel from './RightPanel';
 import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
 import { usePageEditorStore } from './store';
@@ -101,6 +103,13 @@ const styles = StyleSheet.create({
   // side gutters; on a phone they would take a third of the width.
   editorContentMobile: {
     position: 'relative',
+  },
+  // One pinned slot for the notices over the body: pinned one by one, they
+  // stick at the same top and cover each other once the body scrolls.
+  stickyNotices: {
+    insetBlockStart: 0,
+    position: 'sticky',
+    zIndex: 2,
   },
 });
 
@@ -434,9 +443,13 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               {/* Prominent in-body notice when another member holds the lock; the
                   compact status badge lives in the Header (EditingIndicator). */}
               <LockedAlert />
-              {/* Plan page-size limit: refused-save notice and near-limit warning. */}
-              <CharLimitBanner sticky documentId={documentId} />
-              <CollabBlockedBanner />
+              {/* Plan page-size limit past the limit (below it the header shows usage),
+                  stacked over the room's notice. A block box, so the banners'
+                  margins collapse as they did side by side. */}
+              <div style={styles.stickyNotices}>
+                <RoomSizeLimitBanner documentId={documentId} />
+                <CollabBlockedBanner />
+              </div>
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
               {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
               {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
@@ -445,9 +458,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
           </WideScreenContainer>
         )}
       </Flexbox>
-      {!isHtmlPage && (
-        <TableOfContents contentRef={editorContentRef} scrollRef={contentWrapperRef} />
-      )}
+      {!isHtmlPage && <TableOfContents editor={editor} scrollRef={contentWrapperRef} />}
       {documentId && <DiffAllToolbar documentId={documentId} editor={editor} />}
     </Flexbox>
   );
@@ -456,13 +467,15 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   // toggle, the list below the body and the panel beside it share one set of
   // caches, and the panel's cards follow the body pane's scroll.
   const withComments = (node: ReactNode) => (
-    <DocumentCommentsProvider
-      documentId={documentId}
-      paneRef={contentWrapperRef}
-      panelAvailable={showRightPanel}
-    >
-      {node}
-    </DocumentCommentsProvider>
+    <PageScrollContainerContext value={contentWrapperRef}>
+      <DocumentCommentsProvider
+        documentId={documentId}
+        paneRef={contentWrapperRef}
+        panelAvailable={showRightPanel}
+      >
+        {node}
+      </DocumentCommentsProvider>
+    </PageScrollContainerContext>
   );
 
   if (fullWidthHeader) {
@@ -523,6 +536,9 @@ export const PageEditor: FC<PageEditorProps> = ({
   const collabEnabled = usePageCollabEnabled();
   // Known once the document loads; a SKILL.md then leaves the room path.
   const collabEligible = usePageCollabEligible(pageId);
+  // A room page mounts once Loro loaded; a failed load leaves it on its stored body.
+  const loro = useLoroCollab(collabEnabled && collabEligible);
+  const inRoom = collabEligible && loro === 'ready';
   const [collabEpoch, setCollabEpoch] = useState(0);
   const handleCollabReset = useCallback(() => setCollabEpoch((epoch) => epoch + 1), []);
 
@@ -534,49 +550,53 @@ export const PageEditor: FC<PageEditorProps> = ({
     >
       {/* A collaboration binding lives for the editor kernel's lifetime, so each room gets a
           fresh kernel, and a document that leaves the room path drops the binding. */}
-      <EditorProvider
-        key={collabEnabled ? `${pageId}:${collabEligible ? collabEpoch : 'stored'}` : undefined}
-      >
-        <PageEditorProvider
-          emoji={emoji}
-          knowledgeBaseId={knowledgeBaseId}
-          metaReadOnly={metaReadOnly}
-          pageId={pageId}
-          reading={reading}
-          title={title}
-          onBack={onBack}
-          onCollabReset={collabEnabled ? handleCollabReset : undefined}
-          onDocumentIdChange={onDocumentIdChange}
-          onStartEditing={onStartEditing}
-          onDelete={() => {
-            if (!canEdit) return;
-
-            pageActions.deletePage(pageId || '');
-          }}
-          onEmojiChange={(emoji) => {
-            if (!canEdit) return;
-
-            onEmojiChange?.(emoji);
-          }}
-          onSave={() => {
-            if (!canEdit) return;
-
-            onSave?.();
-          }}
-          onTitleChange={(nextTitle) => {
-            if (!canEdit) return;
-
-            onTitleChange?.(nextTitle);
-          }}
+      {loro === 'loading' ? (
+        <PageEditorSkeleton panelOpen={rightPanel !== false && panelExpand} />
+      ) : (
+        <EditorProvider
+          key={collabEnabled ? `${pageId}:${inRoom ? collabEpoch : 'stored'}` : undefined}
         >
-          <PageEditorCanvas
-            askCopilotTarget={askCopilotTarget}
-            fullWidthHeader={fullWidthHeader}
-            header={header}
-            rightPanel={rightPanel}
-          />
-        </PageEditorProvider>
-      </EditorProvider>
+          <PageEditorProvider
+            emoji={emoji}
+            knowledgeBaseId={knowledgeBaseId}
+            metaReadOnly={metaReadOnly}
+            pageId={pageId}
+            reading={reading}
+            title={title}
+            onBack={onBack}
+            onCollabReset={collabEnabled ? handleCollabReset : undefined}
+            onDocumentIdChange={onDocumentIdChange}
+            onStartEditing={onStartEditing}
+            onDelete={() => {
+              if (!canEdit) return;
+
+              pageActions.deletePage(pageId || '');
+            }}
+            onEmojiChange={(emoji) => {
+              if (!canEdit) return;
+
+              onEmojiChange?.(emoji);
+            }}
+            onSave={() => {
+              if (!canEdit) return;
+
+              onSave?.();
+            }}
+            onTitleChange={(nextTitle) => {
+              if (!canEdit) return;
+
+              onTitleChange?.(nextTitle);
+            }}
+          >
+            <PageEditorCanvas
+              askCopilotTarget={askCopilotTarget}
+              fullWidthHeader={fullWidthHeader}
+              header={header}
+              rightPanel={rightPanel}
+            />
+          </PageEditorProvider>
+        </EditorProvider>
+      )}
     </PageAgentProvider>
   );
 };

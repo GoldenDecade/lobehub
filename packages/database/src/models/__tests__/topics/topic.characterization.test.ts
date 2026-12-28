@@ -65,6 +65,7 @@ const PUBLIC_METHODS = [
   'findById',
   'findByIds',
   'findByWebhookThread',
+  'findGuardedTopics',
   'findOwnTopicById',
   'findOwnTopicsByIds',
   'findOwnedWorktreeTopics',
@@ -95,7 +96,9 @@ const PUBLIC_METHODS = [
   'recomputeUsage',
   'recordFirstSendWorktreeCheckout',
   'releaseTaskCallbackReservation',
+  'releaseUnusedHarness',
   'removeRunningOperationChild',
+  'renameWorktreeStart',
   'repairAgentInterventionContinuation',
   'resetMemoryExtractStatus',
   'resolveConversationMode',
@@ -117,6 +120,7 @@ const PUBLIC_METHODS = [
   'updateModelPin',
   'updateOwnedWorktree',
   'updateRunningOperationAssistantMessage',
+  'upgradeHarness',
 ];
 
 describe('TopicModel - public surface', () => {

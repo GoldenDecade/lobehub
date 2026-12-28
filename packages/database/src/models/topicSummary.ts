@@ -30,6 +30,7 @@ import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 
 export interface TopicSummaryCandidateCursor {
   id: string;
+  imported?: boolean;
   /** Database precision, see `TopicSummarySnapshot`. */
   lastMessageUpdatedAt: string;
 }
@@ -44,6 +45,8 @@ export interface ListTopicSummaryCandidatesOptions {
 
 export interface TopicSummaryCandidate {
   id: string;
+  /** Brought in from a local CLI transcript; listed after every other topic. */
+  imported: boolean;
   /** Database precision, see `TopicSummarySnapshot`. */
   lastMessageUpdatedAt: string;
   userId: string;
@@ -99,6 +102,18 @@ const getAutoSummaryWatermark = () =>
     topics.updatedAt,
   );
 
+/** The topic failed on exactly these messages and its next attempt is not due. */
+const isWaitingForRetry = (lastMessageUpdatedAt: SQLWrapper) => {
+  // The clock of the caller, which also set `nextAttemptAt`, not the one of Postgres.
+  const now = toTimestamptz(new Date().toISOString());
+  const retry = sql`${topics.metadata}->'autoSummary'->'retry'`;
+  return sql<boolean>`COALESCE((${retry}->>'lastMessageUpdatedAt')::timestamptz = ${lastMessageUpdatedAt} AND (${retry}->>'nextAttemptAt')::timestamptz > ${now}, false)`;
+};
+
+// Sorts last in the candidate list. Imported messages keep their old dates, so by date alone one
+// import of hundreds would go before everybody's conversations and use up the run.
+const isImportedTopic = sql<boolean>`COALESCE(jsonb_exists(${topics.metadata}, 'importedFrom'), false)`;
+
 const mergeAutoSummaryMetadata = (marker: NonNullable<ChatTopicMetadata['autoSummary']>) =>
   sql`COALESCE(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify({ autoSummary: marker })}::jsonb`;
 
@@ -142,6 +157,15 @@ export const isTopicSnapshotCurrent = (db: LobeChatDatabase, snapshot: TopicSumm
     notExists(newerEligibleMessage(db, snapshot)),
   );
 
+/**
+ * The topic already has a summary of exactly these messages. A settled failure stores the same
+ * watermark, but there a summary that arrives late is worth keeping.
+ */
+const isAlreadySummarized = (snapshot: TopicSummarySnapshot) => {
+  const marker = sql`${topics.metadata}->'autoSummary'`;
+  return sql<boolean>`(COALESCE(${marker}->>'lastMessageId', '') = ${snapshot.lastMessageId} AND COALESCE(${marker}->>'lastMessageUpdatedAt', '') = ${snapshot.lastMessageUpdatedAt} AND COALESCE(${marker}->>'failureReason', '') = '')`;
+};
+
 /** System-scoped queries used only by the authenticated background summary workflow. */
 export class TopicSummaryModel {
   constructor(private readonly db: LobeChatDatabase) {}
@@ -155,16 +179,24 @@ export class TopicSummaryModel {
   }: ListTopicSummaryCandidatesOptions): Promise<TopicSummaryCandidate[]> => {
     const lastMessageUpdatedAt = max(messages.updatedAt).mapWith(messages.updatedAt);
     const cursorAt = cursor && toTimestamptz(cursor.lastMessageUpdatedAt);
+    const cursorImported = cursor?.imported ?? false;
     const cursorCondition = cursor
       ? or(
-          gt(lastMessageUpdatedAt, cursorAt),
-          and(eq(lastMessageUpdatedAt, cursorAt), gt(topics.id, cursor.id)),
+          gt(isImportedTopic, cursorImported),
+          and(
+            eq(isImportedTopic, cursorImported),
+            or(
+              gt(lastMessageUpdatedAt, cursorAt),
+              and(eq(lastMessageUpdatedAt, cursorAt), gt(topics.id, cursor.id)),
+            ),
+          ),
         )
       : undefined;
 
     return this.db
       .select({
         id: topics.id,
+        imported: isImportedTopic,
         lastMessageUpdatedAt: toIso(lastMessageUpdatedAt),
         userId: topics.userId,
         workspaceId: topics.workspaceId,
@@ -195,15 +227,17 @@ export class TopicSummaryModel {
         and(
           lte(lastMessageUpdatedAt, idleBefore),
           force ? undefined : ne(getAutoSummaryWatermark(), lastMessageUpdatedAt),
+          force ? undefined : not(isWaitingForRetry(lastMessageUpdatedAt)),
           cursorCondition,
         ),
       )
-      .orderBy(asc(lastMessageUpdatedAt), asc(topics.id))
+      .orderBy(asc(isImportedTopic), asc(lastMessageUpdatedAt), asc(topics.id))
       .limit(limit);
   };
 
+  /** `force` replaces a summary of the same messages; otherwise the first one written stays. */
   updateSummaryIfCurrent = async (
-    input: TopicSummarySnapshot & { description: string; summary: string },
+    input: TopicSummarySnapshot & { description: string; force?: boolean; summary: string },
   ): Promise<boolean> => {
     const marker: NonNullable<ChatTopicMetadata['autoSummary']> = {
       lastMessageId: input.lastMessageId,
@@ -232,6 +266,7 @@ export class TopicSummaryModel {
           // Trashed between candidate selection and commit → leave it alone.
           notTrashed(topics.isDeleted),
           isTopicSnapshotCurrent(this.db, input),
+          input.force ? undefined : not(isAlreadySummarized(input)),
         ),
       )
       .returning({ id: topics.id });
@@ -240,26 +275,56 @@ export class TopicSummaryModel {
   };
 
   /**
-   * Advance the watermark without a summary when the model failed for a reason
-   * only the user can fix, so the dispatch stops re-queueing the topic every run
-   * until a new message arrives. A summary written earlier is kept.
+   * Advance the watermark without a summary when another attempt is pointless
+   * (only the user can fix the cause, or the retries ran out), so the dispatch
+   * stops re-queueing the topic every run until a new message arrives. A summary
+   * written earlier is kept.
    */
-  markSummaryFailed = async (
-    input: TopicSummarySnapshot & { reason: string },
-  ): Promise<boolean> => {
-    const failure = {
+  markSummaryFailed = (
+    input: TopicSummarySnapshot & { attemptCount?: number; reason: string },
+  ): Promise<boolean> =>
+    this.mergeFailureMarker(input, {
+      // `undefined` would leave the count of an earlier failure in place.
+      attemptCount: input.attemptCount ?? null,
       failedAt: new Date().toISOString(),
       failureReason: input.reason,
       lastMessageId: input.lastMessageId,
       lastMessageUpdatedAt: input.lastMessageUpdatedAt,
+      retry: null,
       version: 1,
-    };
+    });
 
+  /**
+   * Record a temporary failure. The watermark stays, so the topic is still a
+   * candidate, but not before `nextAttemptAt`.
+   */
+  markSummaryRetry = (
+    input: TopicSummarySnapshot & { attemptCount: number; nextAttemptAt: Date; reason: string },
+  ): Promise<boolean> =>
+    this.mergeFailureMarker(input, {
+      retry: {
+        attemptCount: input.attemptCount,
+        failedAt: new Date().toISOString(),
+        failureReason: input.reason,
+        lastMessageUpdatedAt: input.lastMessageUpdatedAt,
+        nextAttemptAt: input.nextAttemptAt.toISOString(),
+      },
+      version: 1,
+    });
+
+  /** `null` removes a field. */
+  private mergeFailureMarker = async (
+    input: TopicSummarySnapshot,
+    marker: {
+      [K in keyof NonNullable<ChatTopicMetadata['autoSummary']>]:
+        NonNullable<ChatTopicMetadata['autoSummary']>[K] | null;
+    },
+  ): Promise<boolean> => {
     const rows = await this.db
       .update(topics)
       .set({
         // Merge into the existing marker: `summarizedAt` from an earlier summary survives.
-        metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(failure)}::jsonb)`,
+        metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', jsonb_strip_nulls(COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(marker)}::jsonb))`,
         updatedAt: sql`${topics.updatedAt}`,
       })
       .where(

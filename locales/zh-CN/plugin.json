@@ -627,7 +627,7 @@
   "builtins.lobe-browser.apiNameRunning.setViewport": "正在调整视口尺寸",
   "builtins.lobe-browser.apiNameRunning.snapshot": "正在读取页面元素",
   "builtins.lobe-browser.apiNameRunning.switchTab": "正在切换标签页",
-  "builtins.lobe-browser.title": "浏览器",
+  "builtins.lobe-browser.title": "内置浏览器",
   "builtins.lobe-canvas.apiName.createCanvas": "创建画布",
   "builtins.lobe-canvas.apiName.listCanvases": "列出画布",
   "builtins.lobe-canvas.apiName.readCanvas": "读取画布",

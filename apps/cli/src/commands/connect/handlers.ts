@@ -26,6 +26,7 @@ import type { WorkQueue } from '../../daemon/workQueue';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { visitorFences } from '../../device/visitorFence';
@@ -110,14 +111,15 @@ const BRAIN_ONLY_REFUSAL =
   'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
 
 const BRAIN_ONLY_RAW_OAUTH_REFUSAL =
-  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a short-lived relay credential instead.';
+  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a local-proxy or relay credential instead.';
 
 /**
  * Policy gate for `agent_run_request` on a `LOBEHUB_BRAIN_ONLY=1` node:
  * - Legacy MCP hand-proxy mode (`handTools` set): Claude Code only (native tools stripped).
  * - Converged `lh device exec` Brain-Hand mode (`brainExec` set): any local CLI provider,
  *   but defense-in-depth refuses raw `claude-oauth-token` credentials because the CLI retains
- *   Bash (only short-lived operation-scoped `anthropic-relay` tokens may enter its env).
+ *   Bash (only `claude-oauth-local-proxy`, intercepted by `lh connect` in memory over loopback,
+ *   or short-lived `anthropic-relay` tokens are allowed).
  */
 const checkBrainOnlyAgentRun = (
   request: AgentRunRequestMessage,
@@ -200,6 +202,43 @@ export function bindGatewayClientHandlers(
     work,
   } = ctx;
 
+  // The MCP calls that this connection runs by ticket, by the request ID it got.
+  const activeMcp = new Map<string, AbortController>();
+  // Redeeming a ticket takes an account login, and a Brain-only node runs no MCP server.
+  const toolAuth = getToolAuth();
+  const takesMcpTickets =
+    !externalOnly && !brainOnly && !!toolAuth && toolAuth.tokenType !== 'serviceToken';
+  if (takesMcpTickets)
+    client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
+  // `loopMcpV1` and `toolCallCancelV1` are left out: no server hands out tickets yet, and their
+  // format may still change. Declaring them would hold a released client to it.
+  if (!externalOnly) client.setCapabilities({ terminalRpc: true });
+
+  const runMcpByTicket = async (request: ToolCallRequestMessage) => {
+    const { requestId } = request;
+    const deviceId = client.currentDeviceId;
+    if (!deviceId) throw new Error('Unsupported device.');
+    if (!requestId || activeMcp.has(requestId)) return;
+    const stop = new AbortController();
+    activeMcp.set(requestId, stop);
+    const connection = watchConnectionLoss(client);
+    try {
+      await work.run('request', () =>
+        runDeviceMcp(request, {
+          cancel: stop.signal,
+          client,
+          deviceId,
+          getAuth: getToolAuth,
+          signal: connection.signal,
+          workspaceId: connectionWorkspaceId,
+        }),
+      );
+    } finally {
+      activeMcp.delete(requestId);
+      connection.dispose();
+    }
+  };
+
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
     info(`Received system_info_request: requestId=${request.requestId}`);
@@ -218,6 +257,18 @@ export function bindGatewayClientHandlers(
     // What the call is, for the log and the completion watch; `fenced` decides where it runs.
     const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
+    // An MCP server runs on the machine itself, so no fenced call goes this way.
+    if (takesMcpTickets && !fenced && toolCall.identifier === 'lobe-device-mcp') {
+      try {
+        await runMcpByTicket(request);
+      } catch {
+        // The ticket, the arguments and the output of the call stay out of the log.
+        error('An MCP call was not confirmed.');
+      } finally {
+        endActivity?.();
+      }
+      return;
+    }
     if (isDaemonChild) {
       appendLog(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,
