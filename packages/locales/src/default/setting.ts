@@ -515,6 +515,8 @@ export default {
   'characterCard.share.copy': 'Copy image',
   'characterCard.share.download': 'Download image',
   'characterCard.share.failed': 'The picture could not be made.',
+  'characterCard.share.send': 'Share image',
+  'characterCard.share.sendFailed': 'Sharing did not open. You can download the image instead.',
   'characterCard.share.title': 'Share character card',
   'characterCard.sheetAlt': 'Character sheet of {{name}}',
   'characterCard.sizeExceeded': 'The picture must be smaller than 10 MB',
@@ -5708,6 +5710,9 @@ When I am ___, I need ___
   'tools.lobehubSkill.connected': 'Connected',
 
   'tools.lobehubSkill.disconnect': 'Disconnect',
+
+  'tools.lobehubSkill.disconnectConfirm.allAccounts':
+    'All {{total}} connected accounts will be disconnected.',
 
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
