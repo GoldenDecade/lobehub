@@ -390,7 +390,7 @@ class AiAgentService {
     const llmExecutor = buildLlmExecutorDeclaration();
     // Build once before the mutation so transport retries reuse the command.
     // Native sends also keep their identity across a repeated call from the UI.
-    const loop = goCommand(
+    const command = goCommand(
       getGatewayServerConfig(),
       params.commandId ?? params.clientIds?.userMessageId,
     );
@@ -400,7 +400,7 @@ class AiAgentService {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params,
-        ...loop,
+        ...command,
         streamFeatures: streamFeatures(),
       },
       options,
@@ -489,23 +489,6 @@ class AiAgentService {
     });
   }
 
-  /**
-   * Mint the per-user JWT for the multiplexed Gateway WebSocket (v2, one
-   * socket per user). Not bound to any operation — the mux client calls this
-   * before every connect attempt.
-   */
-  async issueGatewayUserToken(
-    engine?: AgentHarness,
-    operationId?: string,
-    workspaceId?: string | null,
-  ): Promise<{ engine?: AgentHarness; gatewayUrl?: string; token: string }> {
-    if (engine === 'go-v1')
-      return await (
-        workspaceId === undefined ? lambdaClient : createWorkspaceLambdaClient(workspaceId)
-      ).aiAgent.issueGatewayUserToken.query({ engine, operationId });
-    return await lambdaClient.aiAgent.issueGatewayUserToken.query();
-  }
-
   async execSubAgentTask(params: ExecSubAgentTaskParams) {
     return await lambdaClient.aiAgent.execSubAgentTask.mutate(params);
   }
@@ -570,10 +553,11 @@ class AiAgentService {
 
   /** Runs parked in `waiting_for_client`, waiting for a client to run their LLM call. */
   /** Runs parked for a client, narrowed to `providers` (the ones this client can run). */
-  async listClientLlmWaits(providers?: string[]): Promise<ClientLlmWaitItem[]> {
-    return await lambdaClient.aiAgent.listClientLlmWaits.query(
-      providers ? { providers } : undefined,
-    );
+  async listClientLlmWaits(
+    client: Partial<Pick<ExecAgentLlmExecutor, 'capabilities' | 'providers'>> = {},
+  ): Promise<ClientLlmWaitItem[]> {
+    const { capabilities, providers } = client;
+    return await lambdaClient.aiAgent.listClientLlmWaits.query({ capabilities, providers });
   }
 
   /** Continue a run parked in `waiting_for_client`, with this client as its executor. */

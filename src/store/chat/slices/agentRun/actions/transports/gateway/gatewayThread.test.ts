@@ -17,6 +17,9 @@ it('reads the Go thread after a silent end even while another operation owns the
     activeAgentId: 'agent-1',
     activeTopicId: 'topic-1',
     messagesMap: {},
+    operations: {},
+    operationsByContext: {},
+    queuedMessages: {},
     gatewayConnections: {} as Record<string, unknown>,
     topicDataMap: {
       'agent_agent-1': {
@@ -56,7 +59,7 @@ it('reads the Go thread after a silent end even while another operation owns the
     }),
   );
   expect(state.connectToGateway).toHaveBeenCalledOnce();
-  state.gatewayConnections['thread-op'] = { getLoop: () => ({ client: { view } }) };
+  state.gatewayConnections['thread-op'] = { getTurn: () => ({ client: { view } }) };
   const session = state.connectToGateway.mock.calls[0][0];
   expect(session.threadId).toBe('branch');
   await expect(session.onSilentEnd()).resolves.toBe(false);

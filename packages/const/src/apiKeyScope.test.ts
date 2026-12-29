@@ -97,10 +97,16 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.send', 'mutation'],
     ['channel.sendMessage', 'mutation'],
     ['channel.toggleReaction', 'mutation'],
-    // A device run cannot read, steer or answer the turns of its owner.
-    ['agentLoop.view', 'query'],
-    ['agentLoop.command', 'mutation'],
-    ['agentLoop.receipt', 'mutation'],
+    // A run follows a turn as it follows any other run, and does nothing else to it here.
+    ['goAgentRuntime.threadRun', 'query'],
+    ['goAgentRuntime.previewContext', 'query'],
+    ['goAgentRuntime.contextSummary', 'query'],
+    ['goAgentRuntime.command', 'mutation'],
+    ['goAgentRuntime.claim', 'mutation'],
+    ['goAgentRuntime.receipt', 'mutation'],
+    // Both open every run of the user, and one of them the whole account.
+    ['aiAgent.issueGatewayUserToken', 'query'],
+    ['aiAgent.refreshGatewayToken', 'query'],
   ] as const)('does not reach %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(false);
   });
@@ -143,6 +149,10 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['channel.emoji.remove', 'mutation'],
     ['file.createFile', 'mutation'],
     ['file.removeFile', 'mutation'],
+    // `lh agent run` until the run ends, on either engine
+    ['aiAgent.getOperationStreamHistory', 'query'],
+    ['goAgentRuntime.view', 'query'],
+    ['goAgentRuntime.ticket', 'query'],
   ] as const)('reaches %s', (path, type) => {
     expect(reaches(HETERO_CALLER_SCOPES, path, type)).toBe(true);
   });
@@ -163,19 +173,27 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['device.wakeManagedDevice', 'mutation'],
     ['device.mintDeviceExecToken', 'mutation'],
     ['agentTrace.listOperations', 'query'],
-    ['agentLoop.view', 'query'],
-    ['agentLoop.threadRun', 'query'],
-    ['agentLoop.previewContext', 'query'],
-    ['agentLoop.contextSummary', 'query'],
-    ['agentLoop.command', 'mutation'],
-    ['agentLoop.claim', 'mutation'],
-    ['agentLoop.receipt', 'mutation'],
+    ['goAgentRuntime.threadRun', 'query'],
+    ['goAgentRuntime.previewContext', 'query'],
+    ['goAgentRuntime.contextSummary', 'query'],
+    ['goAgentRuntime.command', 'mutation'],
+    ['goAgentRuntime.claim', 'mutation'],
+    ['goAgentRuntime.receipt', 'mutation'],
     ['artboard.list', 'query'],
     ['artboard.update', 'mutation'],
     ['artboard.publish', 'mutation'],
   ] as const)('keeps %s closed to a restricted key holding every issuable scope', (path, type) => {
     const issuable = API_KEY_SCOPES.filter((scope) => !isFullAccessApiKey([scope]));
     expect(reaches(issuable, path, type)).toBe(false);
+  });
+
+  // What a turn puts out is conversation content, and any key that may start one holds both.
+  it('lets a key that reads agents and chats follow a turn, and no key with less', () => {
+    for (const path of ['goAgentRuntime.view', 'goAgentRuntime.ticket']) {
+      expect(reaches(['agent:read', 'chat:read'], path, 'query')).toBe(true);
+      expect(reaches(['agent:write'], path, 'query')).toBe(false);
+      expect(reaches(['chat:write', 'model:invoke'], path, 'query')).toBe(false);
+    }
   });
 
   // `device:read` is issuable since the public devices API: a key holding it

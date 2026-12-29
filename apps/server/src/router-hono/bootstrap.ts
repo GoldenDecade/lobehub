@@ -1,7 +1,7 @@
 import { register } from '@lobechat/observability-otel/node';
 
-import { reportLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
-import { startTurnScan } from '@/server/services/agentLoop/turn/scan';
+import { reportGoAgentRuntimeConfiguration } from '@/server/modules/GoAgentRuntime/configuration';
+import { startTurnScan } from '@/server/services/goAgentRuntime/turn/scan';
 
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
@@ -45,9 +45,17 @@ export const bootstrapServer = async (
     registerDocumentBodySweeper(async (ids) =>
       sweepDeletedDocumentBodies(await getServerDB(), ids),
     );
+
+    // Goal writes in the database package announce the goal here, which tells the clients
+    // showing it (the approval island, the goal page) to re-read.
+    const [{ registerGoalChangeListener }, { createGoalNoticeSender }] = await Promise.all([
+      import('@/database/utils/goalChanges'),
+      import('@/server/services/realtime/goalNotices'),
+    ]);
+    registerGoalChangeListener(createGoalNoticeSender({ getDB: getServerDB }));
   }
 
-  reportLoopConfiguration(env);
+  reportGoAgentRuntimeConfiguration(env);
   if (env.DATABASE_URL && env.AGENT_RUNTIME_WORKER_URL)
     runInBackground('scanning running agent turns', () => startTurnScan(env));
 

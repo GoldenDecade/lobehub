@@ -224,6 +224,12 @@ export interface SpendOrigin {
    * as the run's LLM calls.
    */
   billingAgentId?: string;
+  /**
+   * Agent runtime operation whose tool call triggered this spend (server-derived), stamped on the
+   * spend log so billed work the operation's own cost does not include, such as an image
+   * generation that finishes asynchronously, can be added back to what the run delivered.
+   */
+  operationId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
   /** Attribution only. Funding follows this visitor's ordinary account in the named scope. */
@@ -360,6 +366,11 @@ export const AgentRuntimeErrorType = {
    */
   UpstreamMalformedResponse: 'UpstreamMalformedResponse',
   /**
+   * A gateway between us and Gemini (old LiteLLM and relays copying it) put the
+   * thought signature into the tool call id, which makes the id too long to store.
+   */
+  ToolCallIdEmbedsThoughtSignature: 'ToolCallIdEmbedsThoughtSignature',
+  /**
    * Bare upstream HTTP error with no further context (e.g. "400 status code").
    * The residual provider bucket once the richer codes have had their pass.
    */
@@ -378,6 +389,12 @@ export const AgentRuntimeErrorType = {
    * the same tokens again, so it is not retried.
    */
   LlmStepTimeout: 'LlmStepTimeout',
+  /**
+   * The model provider did not start to answer, fell silent in the middle of an
+   * answer, or sent next to no output for a long time, so the call was stopped.
+   * `body.stage` says which, `body.elapsedMs` how long the call had taken.
+   */
+  ProviderResponseTimeout: 'ProviderResponseTimeout',
 
   InvalidOllamaArgs: 'InvalidOllamaArgs',
   /**
@@ -558,6 +575,21 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
 export const HETERO_BRAIN_LOCAL_PROXY_RUNTIME = 'hetero-brain-local-proxy-v1';
 
 /**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Codex (`codex-chatgpt-local-proxy`): the ChatGPT access
+ * token stays in its memory and Codex reaches it as an `openai-relay` provider.
+ */
+export const HETERO_CODEX_LOCAL_PROXY_RUNTIME = 'hetero-codex-local-proxy-v1';
+
+/**
+ * Device capability of a client whose `lh connect` hosts the per-run loopback
+ * credential proxy for Antigravity (`antigravity-oauth-local-proxy`): the
+ * Google OAuth access token stays in its memory and `agy` reaches Cloud Code
+ * through `CLOUD_CODE_URL` with a placeholder login.
+ */
+export const HETERO_ANTIGRAVITY_LOCAL_PROXY_RUNTIME = 'hetero-antigravity-local-proxy-v1';
+
+/**
  * Device capability of a client that redeems a run's `credentialTicket` with the login of the
  * person who connected it, so the saved keys they allowed reach a run on their own computer. An
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
@@ -582,6 +614,22 @@ export type HeteroBuiltinTools = 'default' | 'none';
 export type HeteroHandToolsMode = 'cloud-sandbox' | 'local-system' | 'none';
 
 /**
+ * Host environment metadata for the Hand device in a Brain-Hand run.
+ * Mirrors the core locations/platform fields injected in co-located runs so the
+ * Brain knows `$HOME`, Desktop/Documents/Downloads, OS, and default shell on
+ * Turn 1 without probing the Hand first.
+ */
+export interface HeteroBrainExecHandSystemInfo {
+  arch?: string;
+  defaultShell?: string;
+  desktopPath?: string;
+  documentsPath?: string;
+  downloadsPath?: string;
+  homePath?: string;
+  platform?: string;
+}
+
+/**
  * Pre-bound Hand target for a Brain-Hand run operating via `lh device exec` and
  * `lh device read|edit|write|cp`. The Brain CLI keeps its native harness in an
  * isolated empty scratch directory and pre-seeds `sessionDevice` with this
@@ -594,6 +642,8 @@ export interface HeteroBrainExecTarget {
   handDeviceId?: string;
   /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
   handDeviceWorkspaceId?: string;
+  /** Hand device OS, shell, and known user directories (`homePath`, `desktopPath`, ...). */
+  handSystemInfo?: HeteroBrainExecHandSystemInfo;
   /** Resolved working directory on the Hand device. */
   handWorkingDirectory?: string;
   mode: HeteroHandToolsMode;
@@ -628,6 +678,27 @@ export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTool
 export const isHeteroHandToolsMode = (value: unknown): value is HeteroHandToolsMode =>
   value === 'local-system' || value === 'cloud-sandbox' || value === 'none';
 
+const HAND_SYSTEM_INFO_STRING_KEYS = [
+  'arch',
+  'defaultShell',
+  'desktopPath',
+  'documentsPath',
+  'downloadsPath',
+  'homePath',
+  'platform',
+] as const;
+
+export const isHeteroBrainExecHandSystemInfo = (
+  value: unknown,
+): value is HeteroBrainExecHandSystemInfo => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  for (const key of HAND_SYSTEM_INFO_STRING_KEYS) {
+    if (obj[key] !== undefined && typeof obj[key] !== 'string') return false;
+  }
+  return true;
+};
+
 export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExecTarget => {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
@@ -635,6 +706,8 @@ export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExe
   if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
   if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
   if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
+    return false;
+  if (obj.handSystemInfo !== undefined && !isHeteroBrainExecHandSystemInfo(obj.handSystemInfo))
     return false;
   if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')
     return false;

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 
 import {
+  type AntigravityLoopbackRunSecret,
   resolveAgentCredentialSpawnEnv,
   resolveRunCredentialSpawnEnv,
 } from '@lobechat/device-control/agent-credentials';
@@ -49,7 +50,9 @@ import {
 } from './agentRunRegistry';
 import {
   type LocalCredentialProxyHandle,
+  startAntigravityOAuthLocalProxy,
   startClaudeOAuthLocalProxy,
+  startCodexChatGPTLocalProxy,
 } from './localCredentialProxy';
 import { clearSessionDevice, resolveSessionKey, writeSessionDevice } from './sessionDevice';
 
@@ -77,6 +80,8 @@ export interface SpawnHeteroAgentRunParams {
   cwd?: string;
   /** See `AgentRunRequestMessage.denyToolPermissions`. */
   denyToolPermissions?: boolean;
+  /** Gateway device ID of this host process (distinguishes cross-device Brain-Hand from same-device). */
+  deviceId?: string;
   /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
   handTools?: HeteroHandToolsMode;
   /** Image attachments (signed URLs) appended as image content blocks. */
@@ -135,6 +140,25 @@ interface SpawnHeteroAgentRunLogger {
  * is handled inside `lh hetero exec`, which can classify it and emit
  * `heteroFinish`; other wrapper spawn failures flow back as rejected dispatches.
  */
+/**
+ * True for cross-device Brain-Hand (`device-exec`) dispatches: the Brain node
+ * must keep its sanitized settings, credential store pin, and relay provider
+ * config while isolating host-local skills, instructions, and MCP servers so
+ * they never collide with the Hand device's own workspace. Same-device runs
+ * keep host content untouched.
+ */
+const shouldIsolateHostContent = (params: SpawnHeteroAgentRunParams): boolean => {
+  if (!params.brainExec) return false;
+  if (
+    params.brainExec.mode === 'local-system' &&
+    params.deviceId &&
+    params.brainExec.handDeviceId === params.deviceId
+  ) {
+    return false;
+  }
+  return true;
+};
+
 export function spawnHeteroAgentRun(
   params: SpawnHeteroAgentRunParams,
   logger?: SpawnHeteroAgentRunLogger,
@@ -148,39 +172,104 @@ export function spawnHeteroAgentRun(
   // installed on this device, win over both the device's own login and Claude
   // Code account routing; an expired or unreadable one fails the run rather
   // than falling back to another login.
-  const options = { rootDir: agentCredentialRootDir() };
+  const options = {
+    isolateHostContent: shouldIsolateHostContent(params),
+    rootDir: agentCredentialRootDir(),
+  };
   return spawnWithCredentialResolution(params, options, logger);
+}
+
+/**
+ * Start the loopback credential proxy a run's local-proxy credential asks for, and the
+ * credential its CLI gets instead (pointing at the proxy, carrying only the run token).
+ * `undefined` when the run carries no local-proxy credential for its agent.
+ */
+async function startRunLocalProxy(
+  params: SpawnHeteroAgentRunParams,
+): Promise<
+  | { credential: AgentRunCredential; handle: LocalCredentialProxyHandle }
+  | { reason: string }
+  | undefined
+> {
+  const credential = params.runCredential;
+  if (!credential || credential.provider !== params.agentType) return undefined;
+  const proxyOptions = { reportAuthToken: params.jwt, reportServerUrl: params.serverUrl };
+  try {
+    if (
+      credential.provider === 'claude-code' &&
+      credential.secret.type === 'claude-oauth-local-proxy'
+    ) {
+      const handle = await startClaudeOAuthLocalProxy(credential.secret, proxyOptions);
+      return {
+        credential: {
+          provider: 'claude-code',
+          secret: {
+            baseUrl: handle.baseUrl,
+            expiresAt: credential.secret.expiresAt,
+            token: handle.runToken,
+            type: 'anthropic-relay',
+          },
+        },
+        handle,
+      };
+    }
+    if (credential.provider === 'codex' && credential.secret.type === 'codex-chatgpt-local-proxy') {
+      const handle = await startCodexChatGPTLocalProxy(credential.secret, proxyOptions);
+      return {
+        credential: {
+          provider: 'codex',
+          secret: {
+            baseUrl: handle.baseUrl,
+            expiresAt: credential.secret.expiresAt,
+            token: handle.runToken,
+            type: 'openai-relay',
+          },
+        },
+        handle,
+      };
+    }
+    if (
+      credential.provider === 'antigravity' &&
+      credential.secret.type === 'antigravity-oauth-local-proxy'
+    ) {
+      const handle = await startAntigravityOAuthLocalProxy(credential.secret, proxyOptions);
+      const loopback: AntigravityLoopbackRunSecret = {
+        baseUrl: handle.baseUrl,
+        ...(credential.secret.email ? { email: credential.secret.email } : {}),
+        expiresAt: credential.secret.expiresAt,
+        token: handle.runToken,
+        type: 'antigravity-oauth-local-proxy',
+      };
+      return {
+        // The loopback form carries the run token and the proxy URL, never the Google token.
+        credential: { provider: 'antigravity', secret: loopback } as unknown as AgentRunCredential,
+        handle,
+      };
+    }
+  } catch (err) {
+    return {
+      reason: err instanceof Error ? err.message : 'Could not start local credential proxy.',
+    };
+  }
+  return undefined;
 }
 
 async function spawnWithCredentialResolution(
   params: SpawnHeteroAgentRunParams,
-  options: { rootDir: string },
+  options: { isolateHostContent?: boolean; rootDir: string },
   logger?: SpawnHeteroAgentRunLogger,
 ): Promise<AgentRunAckResult> {
   let effectiveRunCredential = params.runCredential;
   let localProxy: LocalCredentialProxyHandle | undefined;
 
-  if (
-    params.agentType === 'claude-code' &&
-    params.runCredential?.provider === 'claude-code' &&
-    params.runCredential.secret.type === 'claude-oauth-local-proxy'
-  ) {
-    try {
-      localProxy = await startClaudeOAuthLocalProxy(params.runCredential.secret);
-      effectiveRunCredential = {
-        provider: 'claude-code',
-        secret: {
-          baseUrl: localProxy.baseUrl,
-          expiresAt: params.runCredential.secret.expiresAt,
-          token: localProxy.runToken,
-          type: 'anthropic-relay',
-        },
-      };
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : 'Could not start local credential proxy.';
-      logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${reason}`);
-      return { reason, status: 'rejected' };
-    }
+  const proxied = await startRunLocalProxy(params);
+  if (proxied && 'reason' in proxied) {
+    logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${proxied.reason}`);
+    return { reason: proxied.reason, status: 'rejected' };
+  }
+  if (proxied) {
+    localProxy = proxied.handle;
+    effectiveRunCredential = proxied.credential;
   }
 
   const cleanupProxy = localProxy ? () => void localProxy?.close() : undefined;
@@ -314,7 +403,10 @@ function startHeteroAgentRun(
       writeSessionDevice(
         params.brainExec.handDeviceId,
         {
-          cwd: params.brainExec.handWorkingDirectory ?? '',
+          cwd:
+            params.brainExec.handWorkingDirectory ??
+            params.brainExec.handSystemInfo?.homePath ??
+            '',
           workspaceId: params.brainExec.handDeviceWorkspaceId ?? '',
         },
         sessionKey,

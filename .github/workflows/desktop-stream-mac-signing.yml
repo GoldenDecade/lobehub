@@ -1,8 +1,8 @@
 name: Desktop Native Streaming Signing Check
 
 # Builds LobeHub.app for macOS with the native streaming apps (apps/stream-mac) inside, signed with
-# the release certificate and notarized, the way a release will once
-# apps/desktop/stream-mac.config.json says `"bundled": true`. The build fails unless both apps keep
+# the release certificate and notarized, the way a release does with
+# apps/desktop/stream-mac.config.json saying `"bundled": true`. The build fails unless both apps keep
 # their own signature (hardened runtime, the app's team, narrow entitlements) and Gatekeeper accepts
 # the notarized app and both apps inside it (electron-builder.mjs afterSign). The DMG is kept for a
 # first launch on a Mac that never ran LobeHub. Run by hand; it publishes nothing.
@@ -23,7 +23,7 @@ env:
 jobs:
   build:
     name: Build, sign and notarize (macOS arm64)
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -43,10 +43,6 @@ jobs:
           cloud-token: ${{ steps.overlay-token.outputs.token }}
           node-version: ${{ env.NODE_VERSION }}
 
-      # libdatachannel is linked in statically, with a static OpenSSL.
-      - name: Install native streaming build tools
-        run: brew install openssl@4 ninja cmake
-
       - name: Set package version
         run: |
           base_version=$(node -p "require('./apps/desktop/package.json').version")
@@ -57,6 +53,8 @@ jobs:
         env:
           LOBEHUB_NATIVE_STREAM_BUNDLE: '1'
           UPDATE_CHANNEL: canary
+          UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
+          SPARKLE_ED_PUBLIC_KEY: ${{ secrets.SPARKLE_ED_PUBLIC_KEY }}
           APP_URL: http://localhost:3015
           DATABASE_URL: 'postgresql://postgres@localhost:5432/postgres'
           KEY_VAULTS_SECRET: 'oLXWIiR/AKF+rWaqy9lHkrYgzpATbW3CtJp3UfkVgpE='
@@ -69,8 +67,8 @@ jobs:
 
       - name: Record the signatures
         if: always()
-        working-directory: apps/desktop/release
         run: |
+          cd apps/desktop/release 2>/dev/null || { echo 'no release directory'; exit 0; }
           app=$(find . -maxdepth 2 -name '*.app' | head -1)
           [ -n "$app" ] || { echo 'no app built'; exit 0; }
           for target in "$app" "$app/Contents/Helpers/LobeHub Stream.app" "$app/Contents/Helpers/LobeHub Remote.app"; do

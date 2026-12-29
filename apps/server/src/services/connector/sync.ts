@@ -34,8 +34,10 @@ import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { mcpService } from '@/server/services/mcp';
 import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+import { isEvalStdioMcpAllowed } from '@/server/services/mcp/stdioAccess';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
+import { withReadOnlyHint } from './readOnlyTools';
 import { connectorSessionOwner } from './sessionOwner';
 
 const log = debug('lobe-server:connector-sync');
@@ -229,6 +231,7 @@ const listOnDevice = async (
   if (
     !shouldConnectViaDevice(connectorMcpEndpoint(connector), {
       deviceGatewayConfigured: true,
+      stdioInProcess: isEvalStdioMcpAllowed(),
     })
   )
     return undefined;
@@ -437,9 +440,10 @@ export const listConnectorToolSyncInputs = async (
       defaultPermission: resolveConnectorToolPermission(humanIntervention),
       description: t.description,
       inputSchema: t.inputSchema as Record<string, unknown>,
-      metadata: keptMandatory.has(t.name)
-        ? { ...metadata, [MANDATORY_APPROVAL_KEY]: true }
-        : metadata,
+      metadata: withReadOnlyHint(
+        keptMandatory.has(t.name) ? { ...metadata, [MANDATORY_APPROVAL_KEY]: true } : metadata,
+        t,
+      ),
       toolName: t.name,
     };
   });

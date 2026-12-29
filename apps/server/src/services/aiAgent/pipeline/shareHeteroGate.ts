@@ -175,12 +175,34 @@ export const checkHandProxySupport = async (
  */
 export const checkBrainExecSupport = async (
   read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
-  options?: { requireLocalProxy?: boolean },
+  options?: {
+    /** The local-proxy capability the run's credential needs (`localProxyRuntimeOf`). */
+    localProxyRuntime?: string;
+    /** @deprecated Use `localProxyRuntime`; `true` means the Claude Code proxy. */
+    requireLocalProxy?: boolean;
+  },
 ): Promise<DenyToolPermissionsSupport> => {
   const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
   if (!clientKinds) return { kind: 'unreachable' };
   const hasBrainExec = runtimes?.includes(HETERO_BRAIN_EXEC_RUNTIME);
-  const hasLocalProxy =
-    !options?.requireLocalProxy || runtimes?.includes(HETERO_BRAIN_LOCAL_PROXY_RUNTIME);
+  const requiredProxy =
+    options?.localProxyRuntime ??
+    (options?.requireLocalProxy ? HETERO_BRAIN_LOCAL_PROXY_RUNTIME : undefined);
+  const hasLocalProxy = !requiredProxy || runtimes?.includes(requiredProxy);
   return hasBrainExec && hasLocalProxy ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
+};
+
+/**
+ * Checks that the connection a direct Claude Code run reaches supports the
+ * ephemeral loopback credential proxy (`hetero-brain-local-proxy-v1`), so a
+ * `claude-oauth-local-proxy` credential is never dispatched to an older client
+ * that cannot host it.
+ */
+export const checkLocalProxySupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+  runtime: string = HETERO_BRAIN_LOCAL_PROXY_RUNTIME,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(runtime) ? { clientKinds, kind: 'supported' } : { kind: 'outdated' };
 };

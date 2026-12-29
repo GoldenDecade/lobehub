@@ -1,3 +1,5 @@
+import { DECISION_ANSWER_RULE, DECISION_QUESTION_RULES } from './decisionQuestion';
+
 /**
  * Everything an Agent can do in a Channel, written once for both runtimes: a native run calls the
  * builtin `lobe-channel` tools, an external runtime (Claude Code, Codex…) runs `lh` commands. Each
@@ -53,6 +55,7 @@ export type ChannelCapabilityId =
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
+  | 'requestBrowserSignIn'
   | 'requestDeviceSecret'
   | 'askUser'
   | 'requestDecisions'
@@ -63,6 +66,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'gatherThread'
   | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
@@ -152,6 +156,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['requestCredential'],
     title: 'Need a key, token or password',
   },
+  requestBrowserSignIn: {
+    group: 'conversation',
+    guide: () =>
+      'When a page in the browser of your cloud computer (`lobe-browser`) asks for an account, a login or a human check, post a card where the person signs in themselves in a live window of that browser. Try the page first: they may be signed in from before. One card per site; never ask for, type or repeat a password or a verification code, and never try to pass a human check yourself. Then end your answer by saying the card is there: once they are signed in you are asked to continue, and open the page again. When they say they will not sign in, go on without that site or say what is missing, and do not ask again for it unless they bring it up.',
+    native: ['requestBrowserSignIn'],
+    title: 'Need a sign-in to a site',
+  },
   requestDeviceSecret: {
     cli: '`lh device secret ask --label "<what>" (--terminal <session> | --field) [--device <deviceId>] [--reason "<why>"]` and `lh device secret type <handle> [--terminal <session>] [--device <deviceId>]`',
     group: 'conversation',
@@ -170,8 +181,19 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
     cliCommands: ['channel decide'],
     group: 'conversation',
-    guide: () =>
-      'When a round of work leaves several things for your requester to settle (approve a merge, close a PR, run a workflow), send them as one card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, suggestion = your advice, refs = the evidence, draft = the text an approval sends); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+    guide: ({ pick }) =>
+      [
+        'When work leaves something only your requester can settle, put it to them with this card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, points = what follows from it and the risk, suggestion = your advice, refs = the evidence, draft = the text an approval sends, surface = one display-only picture); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+        'For `decide` items:',
+        ...DECISION_QUESTION_RULES.map((rule) => `  - ${rule}`),
+        `  - ${DECISION_ANSWER_RULE}`,
+        '  - The last confirmation is one more `decide` item, sent once every question is answered and before you act: title "As you decided, I will do this next", points listing what they decided and, one line per kind, the small steps that needed only their yes, with the actions "go ahead" and "change something" (type comment). Until then, mention those small steps in your lead-in. With no question to ask, send this confirmation right away; after a single question and nothing else pending, skip it and act.',
+        ...(pick({ cli: 'cli' })
+          ? [
+              '  - Fields: `points: [{ label, text, note? }]` (up to 5), `actions: [{ key, label, type?: "resolve" | "comment", note?, points? }]`, `surface: { operations }` with the A2UI messages of one card (`lh card guide`), without buttons or inputs, up to 16 KB.',
+            ]
+          : []),
+      ].join('\n'),
     native: ['requestDecisions'],
     title: 'Put calls and work to your requester',
   },
@@ -232,6 +254,15 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  gatherThread: {
+    cli: '`lh channel thread gather --title "<title>"` (add message ids to choose them yourself, and `--requested` when the person asked for it)',
+    cliCommands: ['channel thread gather'],
+    group: 'threads',
+    guide: () =>
+      'Move the exchange you are in from the main timeline into a Thread, when it has turned into longer work that crowds out the others there, or because the person asks. It takes your requester’s latest messages and your answers unless you name others, keeps the first one on the main timeline, and does not interrupt you: keep working, and your answer is posted in that Thread. Your requester sees it and can undo it. Do not use it for a question you are about to finish, and never for what other people said to each other.',
+    native: ['gatherThread'],
+    title: 'Move this exchange into a Thread',
   },
   renameThread: {
     cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
@@ -327,6 +358,14 @@ export const CHANNEL_CAPABILITIES: Record<ChannelCapabilityId, ChannelCapability
 
 const ids = Object.keys(capabilities) as ChannelCapabilityId[];
 
+/**
+ * The `lobe-channel` APIs an external runtime may also call, through its LobeHub tools: those of the
+ * capabilities its CLI guide explains, so it is never offered one without being told when to use it.
+ */
+export const CHANNEL_CLI_TOOL_APIS: ReadonlySet<string> = new Set(
+  Object.values(CHANNEL_CAPABILITIES).flatMap(({ cli, native }) => (cli && native) || []),
+);
+
 /** Options of {@link buildChannelToolGuide}. */
 export interface ChannelToolGuideOptions {
   /**
@@ -362,7 +401,7 @@ type GroupHeading = string | ((context: GuideContext) => string);
 
 const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, GroupHeading>> = {
   conversation: {
-    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command.',
+    cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command. When you have the `lobehub_exec` tool, most of these actions are also available there as `lobe-channel` tools: `lobehub_search` with category `lobe-channel` lists them. Either way does the same, for the same reasons given here; do each action once.',
     native: ({ has }) =>
       `You can read the public history of your current LobeHub Channel conversation on demand${has('sendMessage') ? ", and ask Agents in your requester's other Channels" : ''}.`,
   },

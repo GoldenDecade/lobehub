@@ -1,5 +1,5 @@
 import { GO_OPERATION_PATTERN } from '@lobechat/const/operationId';
-import { and, sql } from 'drizzle-orm';
+import { and, sql, type SQLWrapper } from 'drizzle-orm';
 
 import { agentOperations as op, agents, threads, topics, users } from '../schemas';
 import { notShareVisitorTopicRef } from './shareVisitor';
@@ -52,15 +52,15 @@ export function liveOperationSource() {
 
 // Keep extracted JSONB values out of IS [NOT] NULL predicates (pg_search).
 // Explicit JSON null still counts as a present key, including a share marker.
-export const hasLoopState = () =>
-  sql<boolean>`coalesce(jsonb_exists(${op.metadata}, 'loop'), false)`;
+export const hasTurnState = () =>
+  sql<boolean>`coalesce(jsonb_exists(${op.metadata}, 'turn'), false)`;
 
 // Written into the statement: the planner estimates it, whatever plan it keeps.
 const goPattern = sql.raw(`'${GO_OPERATION_PATTERN}'`);
 
 /** Whether the ID is one of the Go engine, as `isGoOperation` tells. No index
  * serves this, so a query needs another condition that narrows it down. */
-export const goOperation = () => sql<boolean>`(${op.id} ~ ${goPattern})`;
+export const goOperation = (id: SQLWrapper = op.id) => sql<boolean>`(${id} ~ ${goPattern})`;
 
 /** Whether the Go engine named the operation after this digest, see `goOperationId`. */
 export const endsWithGoDigest = (digest: string) => {
@@ -69,15 +69,15 @@ export const endsWithGoDigest = (digest: string) => {
 };
 
 // Both markers are authoritative for excluding operations from legacy writes.
-// An idle reservation may not have a loop link yet. A retained or imported
+// An idle reservation may not have a turn link yet. A retained or imported
 // operation may still carry its link after losing its original identity.
 export const legacyOperation = () =>
-  sql<boolean>`(${op.id} !~ ${goPattern} and not ${hasLoopState()})`;
+  sql<boolean>`(${op.id} !~ ${goPattern} and not ${hasTurnState()})`;
 
-export const withoutLoopShare = () =>
-  sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'loop', 'agentShare'), false)`;
+export const withoutTurnShare = () =>
+  sql<boolean>`not coalesce(jsonb_exists(${op.metadata}->'turn', 'agentShare'), false)`;
 
 /** What a creator can read of both engines: everything but the runs of share
  * visitors. The marker of the Go engine still tells once the topic is gone. */
 export const readableOperationSource = () =>
-  and(notShareVisitorTopicRef(op.topicId), withoutLoopShare());
+  and(notShareVisitorTopicRef(op.topicId), withoutTurnShare());

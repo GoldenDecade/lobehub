@@ -6,14 +6,14 @@ import { RequestTrigger, toComposerUserMessage } from '@lobechat/types';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { endRunMeter } from '@/server/services/agentRuntime/runMeterReport';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import { nextEngineOf, readTopicEngine } from '@/server/services/goAgentRuntime/nextEngine';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import { createFirstSendWorktree } from './createFirstSendWorktree';
@@ -37,8 +37,9 @@ export const dispatchWorktreeTurn = async (
   const messages = new MessageModel(db, userId, workspaceId);
   const operations = new AgentOperationModel(db, userId, workspaceId);
   let run = submitted;
-  // Submitted for the Go engine, which this server has no longer.
-  if (isTurn(run.operationId) && !readLoopDeployment()) {
+  // Submitted for the Go engine, which the topic does not use any more, or this server has not.
+  const stored = isTurn(run.operationId) ? await readTopicEngine(db, topic.id) : undefined;
+  if (stored && (await nextEngineOf(db, stored.topic, stored)).engine === 'legacy') {
     const operationId = worktreeOperationId(topic.id);
     if (await topics.renameWorktreeStart(topic.id, run.operationId, operationId))
       run = { ...run, operationId };

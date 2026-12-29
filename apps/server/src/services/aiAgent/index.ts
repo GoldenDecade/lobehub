@@ -40,14 +40,12 @@ import { ThreadModel } from '@/database/models/thread';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { TopicRepository } from '@/database/repositories/topic';
-import { branchHead } from '@/database/utils/loopBranch';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { branchHead } from '@/database/utils/turnBranch';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
+import { GO_LLM_RELAY_CAPABILITY } from '@/server/modules/AgentRuntime/llmRelay/protocol';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import { AgentService } from '@/server/services/agent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { decideByRun } from '@/server/services/agentLoop/turn/decide';
-import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type {
   AgentExecutionParams,
   AgentExecutionResult,
@@ -70,6 +68,16 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import { concernsGo } from '@/server/services/goAgentRuntime/nextEngine';
+import {
+  listWaitingTurns,
+  resumeWaitingTurn,
+} from '@/server/services/goAgentRuntime/turn/clientWaits';
+import { decideByRun } from '@/server/services/goAgentRuntime/turn/decide';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/goAgentRuntime/turn/leftTurn';
+import { isGoReachable } from '@/server/services/goAgentRuntime/turn/reach';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
 import { MarketService } from '@/server/services/market';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
@@ -91,7 +99,7 @@ import {
 } from './pipeline/groupMemberApproval';
 import { resolveNewThread } from './pipeline/newThread';
 import { createGroupAgentTopic, type PrecreatedTopicDeps } from './pipeline/precreatedTopic';
-import { resolveRunEngine, type RunEngine } from './pipeline/runEngine';
+import { resolveRunEngine, type RunEngine, startsReservedOnGo } from './pipeline/runEngine';
 import { releaseUnstartedRunFee, type RunFeeClaim } from './pipeline/runFee';
 import { releaseUnstartedRunSlot, type RunSlotClaim } from './pipeline/runSlot';
 import { scheduleAgentRun } from './pipeline/scheduleAgentRun';
@@ -300,6 +308,7 @@ export class AiAgentService {
       findOwnLiveRuns: (scope) =>
         findOwnLiveRuns({ db: this.db, workspaceId: this.workspaceId }, scope),
       interruptTask: (p) => this.interruptTask(p),
+      isGoReachable,
       isRunAlive: (operationId) =>
         isRunAlive({ db: this.db, workspaceId: this.workspaceId }, this.userId, operationId),
       endLeftTurn: async (turnId, how) => {
@@ -403,15 +412,29 @@ export class AiAgentService {
   }
 
   /** Continue a run parked in `waiting_for_client` (see AgentRuntimeService). */
-  resumeFromClientLlmWait(
+  async resumeFromClientLlmWait(
     params: Parameters<AgentRuntimeService['resumeFromClientLlmWait']>[0],
   ): ReturnType<AgentRuntimeService['resumeFromClientLlmWait']> {
+    const { llmExecutor, operationId } = params;
+    if (isTurn(operationId)) {
+      if (!llmExecutor || !readGoAgentRuntimeDeployment()) return { resumed: false };
+      const caller = { userId: this.userId, workspaceId: this.workspaceId };
+      return resumeWaitingTurn(turnServices(this.db), caller, { llmExecutor, operationId });
+    }
     return this.agentRuntimeService.resumeFromClientLlmWait(params);
   }
 
   /** Runs of this user parked in `waiting_for_client`. */
-  listClientLlmWaits(providers?: string[]): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
-    return this.agentRuntimeService.listClientLlmWaits(providers);
+  async listClientLlmWaits(
+    providers?: string[],
+    capabilities: string[] = [],
+  ): ReturnType<AgentRuntimeService['listClientLlmWaits']> {
+    const runs = this.agentRuntimeService.listClientLlmWaits(providers);
+    // A client that cannot run their models would only try in vain.
+    if (!capabilities.includes(GO_LLM_RELAY_CAPABILITY) || !readGoAgentRuntimeDeployment())
+      return runs;
+    const caller = { userId: this.userId, workspaceId: this.workspaceId };
+    return [...(await runs), ...(await listWaitingTurns(this.db, caller, providers))];
   }
 
   /** Mint a lock owner that spans a whole inline step loop. */
@@ -619,11 +642,11 @@ export class AiAgentService {
     if (
       requestedTopic &&
       // Without the Go engine this read tells a send nothing it does not read below.
-      readLoopDeployment() &&
+      readGoAgentRuntimeDeployment() &&
       !inputParams.isolatedVisitorUserId &&
       (inputParams.commandId ||
         inputParams.appContext?.newThread ||
-        inputParams.loopSource ||
+        inputParams.turnSource ||
         inputParams.legacySteerDelivery ||
         inputParams.reservedOperationId ||
         inputParams.replacesOperationId ||
@@ -634,7 +657,7 @@ export class AiAgentService {
       );
       // Go owns admission, thread creation and interruption. A retry must
       // reach its receipt before any legacy reservation or supersession.
-      if (topic?.metadata?.harness === 'go-v1') {
+      if (topic && (startsReservedOnGo(inputParams) || (await concernsGo(this.db, topic)))) {
         const { signal } = inputParams;
         const run = await resolveRunEngine(this.execAgentTurnDeps, inputParams, {
           runFacts,

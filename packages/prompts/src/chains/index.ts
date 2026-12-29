@@ -14,6 +14,7 @@ export * from './channelReplyError';
 export * from './channelReplyOpener';
 export * from './channelRouting';
 export * from './compressContext';
+export * from './decisionQuestion';
 export * from './expertise';
 export * from './followUpAction';
 export * from './generateBrief';

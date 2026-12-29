@@ -50,7 +50,9 @@ import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+import { getResponseTimeoutMessage } from './responseTimeoutMessage';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
+import { useRefusedEngine } from './useRefusedEngine';
 import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 
 const styles = stylex.create({
@@ -172,6 +174,10 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const EngineRefusedCard = dynamic(() => import('./EngineRefusedCard'), {
+  loading,
+  ssr: false,
+});
 const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
   loading,
   ssr: false,
@@ -316,7 +322,9 @@ export const useErrorContent = (error: any) => {
     const finalErrorType = businessErrorType ?? messageError.type;
     const translatedMessage = hideMessage
       ? undefined
-      : getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
+      : (finalErrorType === AgentRuntimeErrorType.ProviderResponseTimeout &&
+          getResponseTimeoutMessage(t, messageError.body, providerName)) ||
+        getRuntimeErrorMessage(t, finalErrorType, { provider: providerName });
 
     return {
       message: businessMessage || translatedMessage || rawErrorMessage,
@@ -369,6 +377,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const isStaticTranscript = useConversationStore((s) => s.transcriptSource === 'static');
     const sessionErrorBody = error?.body;
     const rawErrorMessage = getRawErrorMessage(error);
+    const refusedTopicId = useRefusedEngine(rawErrorMessage);
     const errorDetails = getErrorDetails(error);
     const localizedErrorMessage = hasLocalizedErrorMessage(error?.type)
       ? alertError?.message
@@ -630,6 +639,9 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           onRetry={canRetry ? handleManualRetry : undefined}
         />
       );
+
+    if (refusedTopicId && canRetry)
+      return <EngineRefusedCard topicId={refusedTopicId} onRetry={handleManualRetry} />;
 
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;

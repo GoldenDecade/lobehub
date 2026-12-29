@@ -93,13 +93,16 @@ const reconnectAndCaptureSilentEnd = async (
     gatewayConnections: goStatus
       ? {
           'server-op-1': {
-            getLoop: () => ({
+            getTurn: () => ({
               client: { view: async () => ({ operationId: 'server-op-1', status: goStatus }) },
             }),
           },
         }
       : {},
     messagesMap: {},
+    operations: {},
+    operationsByContext: {},
+    queuedMessages: {},
     topicDataMap: {
       'agent_agent-1': { items: [{ id: 'topic-1', metadata: { runningOperation: MARKER } }] },
     },

@@ -4,6 +4,7 @@ export type { ChannelActiveWork, ChannelPromptAttachment } from './chains/channe
 export {
   buildChannelPrompt,
   CHANNEL_CLI_INSTRUCTIONS,
+  CHANNEL_CLI_TOOL_APIS,
   CHANNEL_INSTRUCTIONS,
 } from './chains/channel';
 export * from './chains/goalExplore';

@@ -44,13 +44,15 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   var framesShown = 0
   /// The new source's size in pixels: its first picture of that size lifts the cover.
   var uncoverAt: CGSize?
+  private var isClosed = false
   private var keyUpMonitor: Any?
   private var unlockShown = false
   private var selectedOnce = false
   private var reopen = Reopen()
   private let outline = OutlineOverlay()
   static let log = Logger(subsystem: "com.lobehub.remote", category: "viewer")
-  private var outlineAsked = false
+  /// The window list asked for, to outline: held ⌥⌘ (`pointer`) or the toolbar (`all`).
+  private var outlineAsked: OutlineOverlay.Mode?
   /// The display the last window list is of, for where its windows are on the picture.
   var listedDisplay: WindowFrame?
   var showing: StreamSource = .display
@@ -73,6 +75,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     view = RemoteView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
     window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
+    // RemoteWindow owns the window until ARC releases it, including while close callbacks drain.
+    window.isReleasedWhenClosed = false
     window.title = name
     window.contentView = view
     window.delegate = self
@@ -99,19 +103,42 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     outline.frame = view.bounds
     outline.autoresizingMask = [.width, .height]
     view.addSubview(outline)
-    outline.onDismiss = { [weak self] in self.map { $0.window.makeFirstResponder($0.view) } }
+    outline.onDismiss = { [weak self] in
+      guard let self else { return }
+      self.window.makeFirstResponder(self.view)
+      if self.bar.layersShown {
+        self.bar.layersShown = false
+        self.refreshToolbar()
+      }
+    }
     outline.onPopOut = { [weak self] entry in
       guard let self, let bundleId = entry.bundleId else { return }
       self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title, at: self.screenTopLeft(of: entry))
     }
     view.onChord = { [weak self] in
-      // The outlines are of the whole screen's windows.
-      guard let self, case .display = self.showing else { return }
-      self.outlineAsked = true
+      // The outlines are of the whole screen's windows; every one of them is already up.
+      guard let self, case .display = self.showing, self.outline.isHidden else { return }
+      self.outlineAsked = .pointer
       Self.log.info("outline: chord, asking for the windows")
       self.send(["type": "list-windows"])
     }
+    view.onChordEnd = { [weak self] in
+      guard let self else { return }
+      if self.outlineAsked == .pointer { self.outlineAsked = nil }
+      if self.outline.mode == .pointer, !self.outline.isHidden { self.outline.dismiss() }
+    }
     wire()
+  }
+
+  /// The toolbar's All Windows: every window of the whole screen outlined, or hidden again.
+  func toggleAllWindows() {
+    if !outline.isHidden {
+      outline.dismiss()
+      return
+    }
+    guard case .display = showing else { return }
+    outlineAsked = .all
+    send(["type": "list-windows"])
   }
 
   /// Where `entry`'s top left is on this Mac's screen while the whole screen is shown: its popped-out
@@ -139,39 +166,46 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   }
 
   private func wire() {
-    link.onState = { [weak self] state, reason in DispatchQueue.main.async { self?.stateChanged(state, reason) } }
-    link.onControlOpen = { [weak self] in DispatchQueue.main.async { self?.hello() } }
-    link.onControl = { [weak self] control in DispatchQueue.main.async { self?.control(control) } }
-    link.onVideo = { [weak self] unit in
+    // Closing the link locally also fires onClose. Check on the main queue so this covers
+    // events already in flight when the user closed the window.
+    let deliver: (@escaping @MainActor (RemoteWindow) -> Void) -> Void = { [weak self] action in
       DispatchQueue.main.async {
-        guard let self else { return }
-        self.view.show(unit)
-        // The new source's picture is up: the cover goes once the window has its shape.
-        if self.view.covered, let size = self.uncoverAt, self.view.picture == size {
-          self.uncoverAt = nil
-          self.view.uncover(after: 0.3)
-        }
-        self.framesShown += 1
-        self.framesThisSecond += 1
-        self.unitsReceived += 1
-        self.bytesThisSecond += unit.nalUnits.reduce(0) { $0 + $1.count }
-        self.codecShown = unit.codec == .h264 ? "H.264" : "HEVC"
-        if self.framesShown == 1 {
-          self.setStatus(nil)
-          self.reopen.connected()
-          // The first Mac this one ever shows: what is worth knowing, once.
-          if case .display = self.showing, WelcomeSheet.take() { WelcomeSheet.show(over: self.window, name: self.window.title) }
-        }
+        guard let self, !self.isClosed else { return }
+        action(self)
       }
     }
-    link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
-    link.onRtt = { [weak self] rtt in DispatchQueue.main.async { self?.rttMs = rtt } }
-    link.onSystemKeys = { [weak self] taken, missing in DispatchQueue.main.async { self?.systemKeysAnswered(taken, missing) } }
+    link.onState = { state, reason in deliver { $0.stateChanged(state, reason) } }
+    link.onControlOpen = { deliver { $0.hello() } }
+    link.onControl = { control in deliver { $0.control(control) } }
+    link.onVideo = { unit in deliver { $0.showVideo(unit) } }
+    link.onClose = { deliver { $0.stateChanged("ended", "helper_gone") } }
+    link.onRtt = { rtt in deliver { $0.rttMs = rtt } }
+    link.onSystemKeys = { taken, missing in deliver { $0.systemKeysAnswered(taken, missing) } }
     view.onPointerInside = { [weak self] _ in self?.updateSystemKeys() }
     wireToolbar()
     session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
     session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
     session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
+  }
+
+  @MainActor private func showVideo(_ unit: ViewerLinkVideo) {
+    view.show(unit)
+    // The new source's picture is up: the cover goes once the window has its shape.
+    if view.covered, let size = uncoverAt, view.picture == size {
+      uncoverAt = nil
+      view.uncover(after: 0.3)
+    }
+    framesShown += 1
+    framesThisSecond += 1
+    unitsReceived += 1
+    bytesThisSecond += unit.nalUnits.reduce(0) { $0 + $1.count }
+    codecShown = unit.codec == .h264 ? "H.264" : "HEVC"
+    if framesShown == 1 {
+      setStatus(nil)
+      reopen.connected()
+      // The first Mac this one ever shows: what is worth knowing, once.
+      if case .display = showing, WelcomeSheet.take() { WelcomeSheet.show(over: window, name: window.title) }
+    }
   }
 
   func send(_ json: [String: Any]) {
@@ -211,6 +245,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
       toolbar.show(title: Self.title(of: selected.source, name: window.title))
       if selected.source != showing {
+        outlineAsked = nil
+        if !outline.isHidden { outline.dismiss() }
         if !view.covered { coverWhileSwitching() }
         view.deviceBody = nil
         view.releaseKeys()
@@ -240,11 +276,16 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case let .windows(list):
       if list.display != nil { listedDisplay = list.display }
       toolbar.show(windows: list.windows)
-      if outlineAsked { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
-      if outlineAsked, let display = list.display {
-        outlineAsked = false
+      if outlineAsked != nil { Self.log.info("outline: \(list.windows.count) windows, display \(list.display != nil)") }
+      if let mode = outlineAsked, let display = list.display {
+        outlineAsked = nil
         let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
-        outline.show(list.windows, display: display, picture: mapper.pictureRect)
+        outline.show(list.windows, display: display, picture: mapper.pictureRect, mode: mode,
+                     at: outline.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        if mode == .all {
+          bar.layersShown = true
+          refreshToolbar()
+        }
       }
     case let .windowTitle(title): toolbar.show(title: title.window.title.isEmpty ? title.window.app : title.window.title)
     case let .consent(consent):
@@ -351,6 +392,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
 
   /// Shows this source now (LobeHub asked for one of the other Mac's Simulators).
   public func select(_ source: StreamSource) {
+    guard !isClosed else { return }
     window.makeKeyAndOrderFront(nil)
     guard selectedOnce else {
       first = source
@@ -419,7 +461,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         selectedOnce = false
         first = showing
         DispatchQueue.main.asyncAfter(deadline: .now() + Reopen.delay) { [weak self] in
-          guard let self else { return }
+          guard let self, !self.isClosed else { return }
           self.link.open(deviceId: self.deviceId, relayOnly: self.relayOnly)
         }
         return
@@ -481,7 +523,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   /// its stream is up and the pointer is over the picture; otherwise they stay with this Mac. The
   /// helper takes them from macOS.
   private func updateSystemKeys() {
-    let want = window.isKeyWindow && state == "connected" && view.pointerInside
+    let want = !isClosed && state == "connected" && window.isKeyWindow && view.pointerInside
     guard want != keysWanted else { return }
     keysWanted = want
     link.wantSystemKeys(want)
@@ -515,7 +557,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   }
 
   public func windowWillClose(_ notification: Notification) {
-    if keysWanted { link.wantSystemKeys(false) }
+    guard !isClosed else { return }
+    isClosed = true
+    updateSystemKeys()
     if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
     statsTimer?.invalidate()
     session.close()

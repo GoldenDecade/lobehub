@@ -7,7 +7,7 @@ import { insertInBatches, splitCrossBatchSelfReferences } from '../../utils/batc
 import { COPIED_TOPIC_USAGE_RESET } from '../../utils/copiedTranscript';
 import { copyMessagesInDatabase, type IdPair } from '../../utils/copyMessagesInDatabase';
 import { idGenerator } from '../../utils/idGenerator';
-import { withoutBranch } from '../../utils/loopBranch';
+import { withoutBranch } from '../../utils/turnBranch';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
 import { type CopySource, pruneCopiedGroups, readCopyRows, selectPrefix } from './copyScope';
 import { parentsFirst } from './parentsFirst';
@@ -26,7 +26,7 @@ const copiedThreadState = ({ metadata, status }: typeof threads.$inferSelect) =>
   return { metadata: kept, status: ThreadStatus.Cancel };
 };
 
-/** Copy the complete topic or one visible prefix into a topic of the Go engine. A fork flattens the
+/** Copy the complete topic or one visible prefix of a topic the Go engine wrote in, or will. A fork flattens the
  * selected chain onto its new main branch. A full copy preserves subtopics
  * with independent identifiers so deleting either side cannot cascade. */
 export const duplicateIntoGoTopic = async (

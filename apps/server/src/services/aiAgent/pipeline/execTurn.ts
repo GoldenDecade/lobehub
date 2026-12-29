@@ -18,23 +18,24 @@ import type { MessageModel } from '@/database/models/message';
 import type { PluginModel } from '@/database/models/plugin';
 import type { TopicModel } from '@/database/models/topic';
 import { appEnv } from '@/envs/app';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { rethrowLoopAdmissionError } from '@/server/services/agentLoop/admissionError';
-import { acceptTurn } from '@/server/services/agentLoop/start/accept';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import { visitorRunOwnerOf } from '@/server/services/agentRuntime/runOwner';
 import { scheduleAgentSpaceMigration } from '@/server/services/agentSpace';
 import type { ComposioService } from '@/server/services/composio';
+import { rethrowGoAgentRuntimeAdmissionError } from '@/server/services/goAgentRuntime/admissionError';
+import { acceptTurn } from '@/server/services/goAgentRuntime/start/accept';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
 import {
   WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
   webhookRouteGrantKey,
 } from '@/server/services/inboundWebhook/routeGrant';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
+import { countNewTopic } from '@/server/utils/agentRuntimeHostObservation';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { resolveSentAt } from '../sentAt';
@@ -296,7 +297,7 @@ export const execAgentTurn = async (
 
   // Stages 1–2.5 — resolve the effective agent config for this run
   // (see `pipeline/runInit`) and the engine that executes it.
-  const { agent, engine, replayOnly } =
+  const { agent, engine, leavesGo, newTopic, replayOnly, round, setting } =
     resolvedEngine ?? (await resolveRunEngine(deps, params, { runFacts, throwIfExecutionAborted }));
   const {
     agentConfig,
@@ -331,15 +332,17 @@ export const execAgentTurn = async (
       { ...params, shareGate },
       {
         agent,
-        deployment: readLoopDeployment(),
+        deployment: readGoAgentRuntimeDeployment(),
+        newTopic,
         operationTaskId,
         replayOnly,
         runFacts,
         runFee,
         runSlot,
+        setting,
         throwIfExecutionAborted,
       },
-    ).catch(rethrowLoopAdmissionError);
+    ).catch(rethrowGoAgentRuntimeAdmissionError);
   }
 
   // The Go engine checks its own reservation when it admits the turn.
@@ -372,6 +375,11 @@ export const execAgentTurn = async (
     provider: shareGate?.visitorScope?.provider ?? startingModel.provider,
     userId: runOwner.userId,
   });
+
+  if (leavesGo && appContext?.topicId) {
+    await deps.topicModel.leaveGo(appContext.topicId, round);
+    runFacts.invalidateTopic(appContext.topicId);
+  }
 
   let resumeParentMessage: Awaited<ReturnType<MessageModel['findById']>>;
 
@@ -626,6 +634,7 @@ export const execAgentTurn = async (
       },
     ),
   );
+  if (turn.createdTopic) countNewTopic(newTopic);
   assistantMessageRef.current = turn.assistantMessageId;
   const { isHeteroAgent, requestTriggerMetadata, runAttachments, selfMessageIds, topicId } = turn;
 

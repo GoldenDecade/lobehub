@@ -1,4 +1,5 @@
 import { REALTIME_USER_TOPICS } from '@lobechat/const';
+import { normalizeBriefActions, normalizeBriefDecisionMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -58,6 +59,8 @@ const createSchema = z.object({
   agentId: z.string().optional(),
   artifacts: z.array(z.string()).optional(),
   cronJobId: z.string().optional(),
+  /** `metadata.decision`, cleaned by `normalizeBriefDecisionMetadata`; ignored on other types. */
+  decision: z.record(z.string(), z.unknown()).optional(),
   /** A report with nothing new; ignored on other types. */
   noChange: z.boolean().optional(),
   priority: z.enum(['urgent', 'normal', 'info']).default('info'),
@@ -79,7 +82,7 @@ const listSchema = z.object({
 export const briefRouter = router({
   create: briefWriteProcedure.input(createSchema).mutation(async ({ input, ctx }) => {
     try {
-      const { artifacts, noChange: unchanged, surface, ...rest } = input;
+      const { artifacts, decision: details, noChange: unchanged, surface, ...rest } = input;
       const noChange = isNoChangeBrief(rest.type, unchanged);
       const card =
         surface && !noChange ? await validateBriefSurface(surface.operations) : undefined;
@@ -88,11 +91,23 @@ export const briefRouter = router({
           code: 'BAD_REQUEST',
           message: `The card cannot go on a brief:\n${card.errors.map((line) => `- ${line}`).join('\n')}`,
         });
-      const metadata = briefSurfaceMetadata(noChange, card?.surface);
+      const actions = rest.actions && normalizeBriefActions(rest.actions);
+      const decision =
+        rest.type === 'decision'
+          ? normalizeBriefDecisionMetadata(
+              details,
+              (actions ?? []).map(({ key }) => String(key)),
+            )
+          : undefined;
+      const metadata = {
+        ...(decision && { decision }),
+        ...briefSurfaceMetadata(noChange, card?.surface),
+      };
       // Legacy clients pass artifacts as a flat doc-id list; the storage shape
       // is the structured `BriefArtifacts` object. Adapt at the boundary.
       const createData: Parameters<BriefModel['create']>[0] = {
         ...rest,
+        ...(actions && { actions }),
         artifacts: artifacts?.length
           ? { documents: artifacts.map((id) => ({ id, kind: null, title: null })) }
           : undefined,
@@ -194,8 +209,15 @@ export const briefRouter = router({
   // Day-scoped news digest for the home inbox. The client computes the local
   // [startAt, endAt) day boundaries — the server has no per-user timezone on
   // this path, and absolute instants keep the query timezone-agnostic.
+  // `excludeNoChange` is opt-in: the mobile app folds those reports itself.
   listNewsByDay: briefProcedure
-    .input(z.object({ endAt: z.coerce.date(), startAt: z.coerce.date() }))
+    .input(
+      z.object({
+        endAt: z.coerce.date(),
+        excludeNoChange: z.boolean().optional(),
+        startAt: z.coerce.date(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       try {
         const service = new BriefService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);

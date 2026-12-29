@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelPrompt,
   CHANNEL_CLI_INSTRUCTIONS,
+  CHANNEL_CLI_TOOL_APIS,
   CHANNEL_INSTRUCTIONS,
   CHANNEL_REPLY_GUIDELINES,
   projectChannelHistory,
@@ -595,6 +596,7 @@ describe('channel instructions per runtime', () => {
       '--user <userId>',
       'lh channel thread create',
       'lh channel thread list',
+      'lh channel thread gather',
       'lh channel thread rename',
       'lh channel thread archive',
       'lh card render',
@@ -605,6 +607,21 @@ describe('channel instructions per runtime', () => {
       expect(CHANNEL_CLI_INSTRUCTIONS).toContain(command);
     expect(CHANNEL_CLI_INSTRUCTIONS).toContain('LOBEHUB_CLI');
     expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('postMessage');
+  });
+
+  it('tells an external runtime that its LobeHub tools do the same, and when to move an exchange', () => {
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('`lobehub_search` with category `lobe-channel`');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toMatch(
+      /lh channel thread gather.*when it has turned into longer work.*or because the person asks/,
+    );
+    expect(CHANNEL_INSTRUCTIONS).not.toContain('lobehub_search');
+  });
+
+  it('offers it only the tools its guide explains', () => {
+    for (const api of ['readMessages', 'createThread', 'gatherThread', 'postMessage'])
+      expect(CHANNEL_CLI_TOOL_APIS).toContain(api);
+    for (const api of ['askUser', 'steerThread', 'stopThread', 'watchThreads'])
+      expect(CHANNEL_CLI_TOOL_APIS).not.toContain(api);
   });
 
   it('lets an external runtime post progress where it is answering on long work', () => {
@@ -629,5 +646,53 @@ describe('channel instructions per runtime', () => {
       expect(instructions).toContain(CHANNEL_REPLY_GUIDELINES);
       expect(instructions).toContain('<#chn_…>');
     }
+  });
+});
+describe('projectChannelHistory', () => {
+  const message = {
+    author: { id: 'agent', name: 'Codex', type: 'agent' },
+    content: 'Check the deploy logs',
+    contentLength: 21,
+    id: 'message',
+    sequence: 1,
+    threadId: null,
+    truncated: false,
+  } as const;
+  const project = (extra: object) =>
+    projectChannelHistory({
+      cutoffSequence: 1,
+      messages: [{ ...message, ...extra }],
+      nextBeforeSequence: null,
+    }).messages?.[0];
+
+  it('names the Agent that posted for a person', () => {
+    expect(project({ via: { agentId: 'agent-relayer', name: 'Project Agent' } })).toMatchObject({
+      via: 'Project Agent',
+    });
+  });
+
+  it('says when a message was sent, so an old one does not read as just now', () => {
+    expect(project({ createdAt: '2026-12-22T16:44:15.123Z' })).toMatchObject({
+      createdAt: '2026-12-22T16:44:15.123Z',
+    });
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS])
+      expect(instructions).toContain('`at` is when a message was sent, in UTC');
+  });
+
+  it('gives a voice message its length', () => {
+    expect(project({ voice: { durationMs: 12_400 } })).toMatchObject({ voice: '12s' });
+  });
+
+  it('names the conversation with another Agent behind a report', () => {
+    const receipt = {
+      agent: { agentId: 'agent-other', name: 'Reviewer' },
+      channelId: 'chn_pair',
+      channelTitle: 'Codex · Reviewer',
+      messageId: 'answer',
+    };
+    expect(project({ receipt })).toMatchObject({
+      exchange: 'chn_pair',
+      replyFrom: '#Codex · Reviewer',
+    });
   });
 });

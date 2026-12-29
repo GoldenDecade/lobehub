@@ -16,14 +16,14 @@ import type { MessageModel } from '@/database/models/message';
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
 import type { TopicModel } from '@/database/models/topic';
-import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
-import { sendDecisions } from '@/server/services/agentLoop/turn/decisions';
-import { isTurn } from '@/server/services/agentLoop/turn/identity';
-import { endLeftTurn, handOverLeftTurn } from '@/server/services/agentLoop/turn/leftTurn';
-import { turnServices } from '@/server/services/agentLoop/turn/services';
-import { stopOwn } from '@/server/services/agentLoop/turn/stop';
+import { readGoAgentRuntimeDeployment } from '@/server/modules/GoAgentRuntime/configuration';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { sendDecisions } from '@/server/services/goAgentRuntime/turn/decisions';
+import { isTurn } from '@/server/services/goAgentRuntime/turn/identity';
+import { endLeftTurn, handOverLeftTurn } from '@/server/services/goAgentRuntime/turn/leftTurn';
+import { turnServices } from '@/server/services/goAgentRuntime/turn/services';
+import { stopOwn } from '@/server/services/goAgentRuntime/turn/stop';
 import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
 import { endHeteroRun } from '@/server/services/heterogeneousAgent/runReport';
 
@@ -213,12 +213,14 @@ export class InterventionController {
             deviceWorkspaceId?: string;
             heteroType?: string;
             operationId?: string;
+            pendingWake?: boolean;
             childOperations?: Array<{
               deviceId?: string;
               deviceUserId?: string;
               deviceWorkspaceId?: string;
               heteroType?: string;
               operationId?: string;
+              pendingWake?: boolean;
             }>;
           }
         | undefined;
@@ -232,6 +234,21 @@ export class InterventionController {
             )) ?? readHeteroDeviceRoute((await readOperationRow())?.metadata);
 
       if (
+        targetOperation &&
+        'pendingWake' in targetOperation &&
+        targetOperation.pendingWake === true &&
+        targetOperation.heteroType &&
+        isLocalHeterogeneousType(targetOperation.heteroType)
+      ) {
+        // No CLI process has been dispatched yet while managed device(s) are
+        // still waking; confirm the stop so the operation settles and the
+        // wake worker aborts via `shouldStop` instead of launching later.
+        log(
+          'interruptTask: operation %s is waiting for managed device wake, confirming stop without device cancel',
+          resolvedOperationId,
+        );
+        deviceCancellationConfirmed = true;
+      } else if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
         (isExternalAgentType(targetOperation.heteroType) ||
@@ -436,13 +453,13 @@ export class InterventionController {
     const { approvalResolutionRequestId, batchId, operationId, toolMessageIds, topicId } = params;
 
     const operation = await this.deps.agentOperationModel.findById(operationId);
-    if (!operation || (!isTurn(operationId) && !!operation.metadata?.loop))
+    if (!operation || (!isTurn(operationId) && !!operation.metadata?.turn))
       throw new StopPendingApprovalRejectedError(
         'not_parked_owner',
         'stopPendingApproval: operation is not the parked owner of this topic',
       );
 
-    if (isTurn(operationId) && readLoopDeployment()) {
+    if (isTurn(operationId) && readGoAgentRuntimeDeployment()) {
       await sendDecisions(turnServices(this.deps.db), {
         action: { batchId, terminalStatus: 'stopped', toolMessageIds, topicId, type: 'stop' },
         actorId: this.deps.userId,
@@ -528,7 +545,7 @@ export class InterventionController {
    */
   async retirePendingApprovalOperation(operationId: string): Promise<void> {
     if (isTurn(operationId)) {
-      if (readLoopDeployment())
+      if (readGoAgentRuntimeDeployment())
         throw new Error('Cannot retire a Go operation through a legacy approval');
       await handOverLeftTurn(this.deps.db, operationId);
       return;

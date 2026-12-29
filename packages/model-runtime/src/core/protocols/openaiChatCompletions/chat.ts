@@ -137,6 +137,7 @@ export const chatViaChatCompletions = async (
       runtime.client,
       requestPayload,
       runtime.instance,
+      { signal: options?.signal },
     ) as any;
     recordOpenAIResponseMetadata(providerResponseDiagnostics, {});
   } else {
