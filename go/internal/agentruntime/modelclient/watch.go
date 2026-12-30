@@ -15,13 +15,15 @@ import (
 
 // Port of adapters/modelResponseWatch.ts: ending a call whose provider stopped
 // answering. The limits in web.go are of one connection, and a request is sent
-// again after them. These are of the whole call, repeats included.
+// again after them. These are of the whole call, repeats included, and take the
+// place of the shorter ones there.
 
 const responseTimeout = "ProviderResponseTimeout"
 
 // patience is how long a provider may take. Zero is no limit.
 type patience struct {
-	// first is until anything arrives, idle between two events.
+	// first is until anything arrives, idle between two things that do. A
+	// comment of a stream is one: relays send them while a model thinks.
 	first, idle time.Duration
 	// slow is when the average speed is looked at for the first time, and every
 	// again later. A long answer alone is no reason to stop.
@@ -40,9 +42,9 @@ func newPatience(env func(string) (string, bool)) patience {
 		return normal
 	}
 	return patience{
-		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 180*time.Second),
-		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 180*time.Second),
-		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 600*time.Second),
+		first: limit("MODEL_FIRST_CHUNK_TIMEOUT", 600*time.Second),
+		idle:  limit("MODEL_STREAM_IDLE_TIMEOUT", 300*time.Second),
+		slow:  limit("MODEL_SLOW_RESPONSE_TIMEOUT", 900*time.Second),
 		again: time.Minute,
 	}
 }
@@ -137,9 +139,6 @@ func (w *watch) document() {
 
 // heard is told of everything the provider sends.
 func (w *watch) heard() {
-	if w == nil {
-		return
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.over {
