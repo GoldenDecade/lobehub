@@ -103,6 +103,10 @@ describe('series that both engines have', () => {
             observers.step({ exit: 'skipped', subMs: { 'tool.a': event.tookMs } });
             break;
           }
+          case 'wait': {
+            observers.modelWait(event);
+            break;
+          }
           case 'step': {
             observers.step({ exit: 'executed' });
             break;

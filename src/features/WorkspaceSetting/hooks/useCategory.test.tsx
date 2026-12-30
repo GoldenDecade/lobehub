@@ -187,7 +187,8 @@ describe('workspace settings useCategory', () => {
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Billing);
+    expect(itemKeys).toContain(WorkspaceSettingsTabs.Invoices);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
     // The balance lives on Usage, like personal settings.
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
     const usage = result.current
@@ -265,7 +266,7 @@ describe('workspace settings useCategory', () => {
     const itemKeys = getItemKeys();
 
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Invoices);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Plans);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
     const usage = renderHook(() => useWorkspaceSettingCategory(), { wrapper })
@@ -288,7 +289,7 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
       WorkspaceSettingsTabs.Budget,
-      WorkspaceSettingsTabs.Billing,
+      WorkspaceSettingsTabs.Invoices,
     ]);
     expect(groupKeys(WorkspaceSettingsGroupKey.Resource)).not.toContain(
       WorkspaceSettingsTabs.CodingPlans,

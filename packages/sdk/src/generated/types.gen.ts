@@ -4372,6 +4372,12 @@ export type TaskRunStarted = {
     };
     generation?: number;
     groupMemberContinuation?: boolean;
+    harnessUpgrade?: {
+        at: string;
+        by: string;
+        source: 'agent' | 'dc' | 'rollout' | 'user';
+        to?: 'go-v1' | 'legacy';
+    };
     heteroType?: string | null;
     historyRev?: number;
     memberOperationId?: string;
@@ -4859,6 +4865,7 @@ export type UserPreference = {
         enableTaskVerify?: boolean;
         enableEvalCapture?: boolean;
         enableTopicBugReport?: boolean;
+        showContextUsage?: boolean;
         showHarnessSettings?: boolean;
         enableGoals?: boolean;
         enableTopicAcceptance?: boolean;
@@ -30204,6 +30211,7 @@ export type PatchApiV1UsersMeSettingsData = {
                 enableTaskVerify?: boolean;
                 enableEvalCapture?: boolean;
                 enableTopicBugReport?: boolean;
+                showContextUsage?: boolean;
                 showHarnessSettings?: boolean;
                 enableGoals?: boolean;
                 enableTopicAcceptance?: boolean;

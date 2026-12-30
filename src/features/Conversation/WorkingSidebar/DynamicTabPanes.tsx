@@ -15,7 +15,6 @@ import { mcpEntryInstanceId } from '@/features/MCPApp/entrypoints';
 import { artboardIdOfTab, canvasIdOfTab, sideQuestionIdOfTab } from '@/store/global/initialState';
 import { mcpAppActions } from '@/store/mcpApp/action';
 import { useMcpAppStore } from '@/store/mcpApp/store';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import type { ComposerTarget } from '../types';
 import CanvasPane from './Canvas/CanvasPane';
@@ -137,10 +136,8 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
     topicId,
     visible,
   }) => {
-    const enabled = useServerConfigStore(serverConfigSelectors.enableMcpApps);
     const views = useMcpAppStore((s) => s.views);
     useEffect(() => {
-      if (!enabled) return;
       for (const tab of openedTabs) {
         const view = views[tab.slice(8)];
         if (
@@ -150,7 +147,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
         )
           onCloseTab(tab);
       }
-    }, [views, openedTabs, onCloseTab, enabled]);
+    }, [views, openedTabs, onCloseTab]);
     // An entrypoint tab that closed drops its app: opening it again calls the tool afresh
     const scope = composerTarget.writable ? composerTarget.contextKey : undefined;
     useEffect(() => {
@@ -165,8 +162,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
     }, [openedTabs, scope]);
     return (
       <>
-        {enabled &&
-          composerTarget.writable &&
+        {composerTarget.writable &&
           openedTabs
             .filter((tab) => tab.startsWith('mcp-app:'))
             .map((tab) => (
@@ -174,8 +170,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
                 <McpAppPane id={tab.slice(8)} scope={composerTarget.contextKey} />
               </Flexbox>
             ))}
-        {enabled &&
-          composerTarget.writable &&
+        {composerTarget.writable &&
           openedTabs
             .filter((tab) => tab.startsWith('mcp-entry:'))
             .map((tab) => (

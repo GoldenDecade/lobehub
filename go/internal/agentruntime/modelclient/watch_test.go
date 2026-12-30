@@ -3,11 +3,13 @@ package modelclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	agentruntimev1 "github.com/lobehub/lobehub/go/gen/lobehub/agentruntime/v1"
@@ -71,6 +73,66 @@ func TestSilentProvider(t *testing.T) {
 			}
 			if c.content != "" && (completion == nil || completion.Content != c.content) {
 				t.Errorf("the output is lost: %+v", completion)
+			}
+		})
+	}
+}
+
+// What arrives only leaves its time. The timer looks at it when it fires.
+func TestManyCommentsSetFewTimers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		w := patience{first: 600 * time.Second, idle: 300 * time.Second}.watch(cancel)
+		defer w.close()
+		set := func() *time.Timer {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.silence
+		}
+		w.heard()
+		timer := set()
+		if n := testing.AllocsPerRun(100_000, w.heard); n != 0 || set() != timer {
+			t.Errorf("a comment sets a timer: %v allocations", n)
+		}
+		timers := 0
+		for range 1000 {
+			time.Sleep(time.Second)
+			w.heard()
+			if now := set(); now != timer {
+				timer = now
+				timers++
+			}
+		}
+		if timers > 4 {
+			t.Errorf("%d timers in 1000 seconds", timers)
+		}
+		time.Sleep(300*time.Second - 1)
+		synctest.Wait()
+		if ctx.Err() != nil {
+			t.Error("ended too early:", context.Cause(ctx))
+		}
+		time.Sleep(1)
+		synctest.Wait()
+		if late, ok := context.Cause(ctx).(*lateAnswer); !ok || *late != (lateAnswer{"stream_idle", 300 * time.Second, 1300 * time.Second}) {
+			t.Errorf("%+v", context.Cause(ctx))
+		}
+	})
+}
+
+// The limit of a silence in the middle counts from the first thing that arrives.
+func TestLimitChangesOnceAnythingArrives(t *testing.T) {
+	for _, limits := range []patience{{first: 600 * time.Second, idle: 300 * time.Second}, {first: 300 * time.Second, idle: 600 * time.Second}} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			w := limits.watch(cancel)
+			defer w.close()
+			time.Sleep(10 * time.Second)
+			w.heard()
+			<-ctx.Done()
+			if late, ok := context.Cause(ctx).(*lateAnswer); !ok || *late != (lateAnswer{"stream_idle", limits.idle, limits.idle + 10*time.Second}) {
+				t.Errorf("%+v", context.Cause(ctx))
 			}
 		})
 	}
@@ -228,6 +290,40 @@ func TestDocumentMayTakeLonger(t *testing.T) {
 	request.Payload.Set("stream", false)
 	if completion, err := u.Call(t.Context(), request, none); err != nil || completion.Content != "hello" {
 		t.Fatalf("%v %+v", err, completion)
+	}
+}
+
+// A comment only keeps the request alive. The turn gets nothing for it, on no
+// channel, so that people still learn that they wait.
+func TestCommentsAreNoOutput(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		out.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(out, strings.Repeat(": still here\n", 3)+word+"data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	for name, billed := range map[string]bool{"a key of the user": false, "the deployment pays": true} {
+		t.Run(name, func(t *testing.T) {
+			u := newUpstream(t, Config{HostURL: server.URL, ServiceToken: "service"}, nil)
+			route := u.route("openai", `{"baseURL":"`+server.URL+`"}`, js.Obj("apiKey", "k"))
+			if billed {
+				route = paid("openai", "gpt-4o", "v")
+			}
+			request := ask(route)
+			output, asked := 0, ""
+			request.Asked = func(document bool) { asked += fmt.Sprint(document, " ") }
+			if completion, err := u.Call(t.Context(), request, func(event modelruntime.Event) error {
+				if event.Writes() {
+					output++
+				}
+				return nil
+			}); err != nil || completion.Content != "hel" {
+				t.Fatalf("%v %+v", err, completion)
+			}
+			if output != 1 || asked != "false " {
+				t.Errorf("%d pieces of output, asked for a document: %s", output, asked)
+			}
+		})
 	}
 }
 

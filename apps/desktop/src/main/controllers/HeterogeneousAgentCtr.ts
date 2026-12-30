@@ -6,6 +6,7 @@ import type { ClaudeCodeAccountProfiles } from '@/modules/heterogeneousAgent/cla
 import type { RemoteServerAuth } from '@/modules/heterogeneousAgent/fileStorePort';
 import type { SideQuestionRunner } from '@/modules/heterogeneousAgent/sideQuestionRunner';
 import { buildProxyEnv } from '@/modules/networkProxy/envBuilder';
+import { definedEnv } from '@/utils/definedEnv';
 
 import type HeterogeneousAgentImplementation from './HeterogeneousAgentImpl';
 import type { LhHeteroExecCancellationResult } from './HeterogeneousAgentImpl';
@@ -162,11 +163,11 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
     ]);
     return getAntigravityQuota({
       ...params,
-      env: {
+      env: definedEnv({
         ...buildInheritedSpawnEnv(),
         ...buildProxyEnv(this.app.storeManager.get('networkProxy')),
         ...params.env,
-      },
+      }),
     });
   }
 
