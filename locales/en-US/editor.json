@@ -34,6 +34,7 @@
   "codemirror.theme": "Theme",
   "codemirror.useTabs": "Use tabs",
   "confirm": "Confirm",
+  "documentFrontmatter.title": "Metadata",
   "file.error": "Error: {{message}}",
   "file.preparing": "Preparing upload…",
   "file.processing": "Processing file…",
